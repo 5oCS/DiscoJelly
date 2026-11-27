@@ -1,0 +1,46 @@
+THIRD-PARTY-NOTICES
+===================
+
+DiscoJelly is licensed under GPL-3.0 (see LICENSE). It includes or derives
+from the following third-party works:
+
+1. Jellix-for-Jellyfin (DasEric) — GPL-3.0
+   https://github.com/DasEric/Jellix-for-Jellyfin
+   Used in: gamification (leaderboards/achievements), user account
+   management, onboarding, administration & monitoring (M5/M6).
+   Same license as this project, so direct reuse is permitted.
+
+2. jellycord (hecker-01) — GPL-3.0
+   https://github.com/hecker-01/jellycord
+   Used in: presence pipeline research and design (M3), especially the
+   undocumented headless-sessions API findings documented in
+   docs/research/.
+
+3. jellyfin-discord-music-bot (manuel-rw) — MIT
+   https://github.com/manuel-rw/jellyfin-discord-music-bot
+   Used in: design port only (command set, queue semantics, transcode
+   pipeline) for M4. No code copied; MIT permits reuse regardless.
+
+4. Jellyfin-Discord-Auth (EvanTrow) — NO LICENSE (all rights reserved)
+   https://github.com/EvanTrow/Jellyfin-Discord-Auth
+   Used in: behavioral reference ONLY for M2 (what the SSO flow must do).
+   NO CODE IS COPIED. The SSO implementation is clean-room, written from
+   Discord's official OAuth2 documentation.
+
+Runtime dependencies (shipped in the plugin zip):
+
+5. Discord.Net — MIT
+   https://github.com/DiscordNet/DiscordNet
+   Gateway, REST, and voice (Opus) client.
+
+6. Microsoft.Data.Sqlite — MIT
+   https://github.com/dotnet/efcore (SQLite provider)
+   Gamification/account storage (M5/M6). Native SQLite provided by Jellyfin.
+
+Build/test dependencies (not shipped):
+
+7. xunit — Apache-2.0
+8. coverlet.collector — MIT
+9. Microsoft.NET.Test.Sdk — MIT
+
+This project is licensed under GPL-3.0 (see LICENSE).

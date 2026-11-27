@@ -1,0 +1,11 @@
+{
+  "category": "Discord",
+  "guid": "08c29809-f890-463d-8f6b-bcfc6a8216b3",
+  "name": "DiscoJelly",
+  "description": "Unified Discord integration for Jellyfin: music streaming in voice calls, Rich Presence, SSO, gamification, accounts, onboarding, and administration.",
+  "overview": "One plugin for everything Discord: a music bot for voice channels, Rich Presence that reflects what is playing, Discord SSO login, leaderboards and achievements, account linking, onboarding, and admin monitoring.",
+  "targetAbi": "12.0.0.0",
+  "version": "0.0.1.0",
+  "changelog": "Initial scaffold (M0): plugin core, configuration model, config page, CI, release pipeline.",
+  "owner": "5oCS"
+}
