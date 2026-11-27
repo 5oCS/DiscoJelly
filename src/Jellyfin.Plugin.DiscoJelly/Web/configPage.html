@@ -14,6 +14,23 @@
             <!-- ===================== Bot (M1) ===================== -->
             <details class="verticalSection" open>
                 <summary class="sectionTitle" style="cursor: pointer;">Bot <span class="secondaryText">— M1</span></summary>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="BotStatusBadge">Gateway status</label>
+                    <div style="display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap;">
+                        <span id="BotStatusBadge" style="padding: 0.3em 0.8em; border-radius: 1em; font-weight: 600; background: #555; color: #fff;">unknown</span>
+                        <button is="emby-button" type="button" id="BotStatusRefresh" class="raised emby-button">
+                            <span>Refresh</span>
+                        </button>
+                        <button is="emby-button" type="button" id="BotTestConnection" class="raised emby-button">
+                            <span id="BotTestConnectionLabel">Test Connection</span>
+                        </button>
+                    </div>
+                    <div class="fieldDescription" id="BotStatusDetail">
+                        Loading gateway status…
+                    </div>
+                </div>
+
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="ApplicationId">Discord Application ID</label>
                     <input id="ApplicationId" name="ApplicationId" type="text" is="emby-input"
@@ -23,13 +40,51 @@
                         The bot token is stored encrypted by the SecretStore and is never written to configuration.
                     </div>
                 </div>
-                <div class="checkboxContainer checkboxContainer-withDescription">
-                    <label class="emby-checkbox-label">
-                        <input id="BotTokenConfigured" type="checkbox" is="emby-checkbox" disabled="disabled" />
-                        <span>Bot token stored in SecretStore</span>
-                    </label>
-                    <div class="fieldDescription" id="BotTokenStatus">
-                        Status is managed by the M1 config section.
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="BotTokenInput">Bot token</label>
+                    <input id="BotTokenInput" type="password" is="emby-input" autocomplete="new-password"
+                           spellcheck="false" />
+                    <div class="fieldDescription">
+                        Paste the bot token from the Discord Developer Portal. It is encrypted at rest
+                        (AES-256-GCM) and never echoed back by the API or written to configuration files.
+                    </div>
+                    <div style="display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap; margin-top: 0.5em;">
+                        <button is="emby-button" type="button" id="BotTokenSet" class="raised emby-button">
+                            <span>Set token</span>
+                        </button>
+                        <button is="emby-button" type="button" id="BotTokenClear" class="raised emby-button">
+                            <span>Clear token</span>
+                        </button>
+                        <span id="BotTokenFeedback" class="fieldDescription" style="margin: 0;"></span>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 0.6em;">
+                        <label class="emby-checkbox-label">
+                            <input id="BotTokenConfigured" type="checkbox" is="emby-checkbox" disabled="disabled" />
+                            <span>Bot token stored in SecretStore</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="GuildAllowlist">Guild allowlist</label>
+                    <textarea id="GuildAllowlist" name="GuildAllowlist" rows="4" is="emby-input"
+                              spellcheck="false"></textarea>
+                    <div class="fieldDescription">
+                        One Discord guild ID per line (Server Settings → Widget, or enable Developer Mode
+                        and right-click the server). The bot only accepts commands and only publishes
+                        slash commands in these guilds when the scope below is “Allowlisted guilds only”.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="CommandScope">Command registration scope</label>
+                    <select id="CommandScope" name="CommandScope" style="width: 100%;">
+                        <option value="0">Allowlisted guilds only (recommended — fast propagation)</option>
+                        <option value="1">Global (visible everywhere, including DMs — propagation up to an hour)</option>
+                    </select>
+                    <div class="fieldDescription">
+                        Where the slash commands are registered with Discord.
                     </div>
                 </div>
             </details>

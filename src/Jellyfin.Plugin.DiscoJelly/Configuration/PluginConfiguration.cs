@@ -1,73 +1,97 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.DiscoJelly.Configuration;
 
 /// <summary>
-/// DiscoJelly configuration. Persisted by Jellyfin as XML under the plugin data
-/// folder. Never store secrets here — tokens live in the SecretStore (M1.1).
+/// DiscoJelly plugin configuration. Feature switches ship disabled until
+/// their milestone lands (M0.4). The bot token is NOT stored here — it lives
+/// in the encrypted <see cref="Security.ISecretStore"/>.
 /// </summary>
-public class PluginConfiguration : BasePluginConfiguration
+public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
 {
     /// <summary>
-    /// Gets or sets the configuration schema version. Bump when the shape of
-    /// this class changes so migrations can run on upgrade.
+    /// Increment when the shape of this configuration changes so future
+    /// migrations can detect legacy files.
     /// </summary>
     public int ConfigVersion { get; set; } = 1;
 
-    // ---- M1: bot ----------------------------------------------------------
-
     /// <summary>
-    /// Gets or sets the Discord application (client) ID. Public identifier,
-    /// safe in config; the bot token lives in the SecretStore.
+    /// Discord application (client) ID. Not a secret.
     /// </summary>
     public string ApplicationId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether a bot token has been stored in
-    /// the SecretStore. Display-only flag for the config UI; the token itself
-    /// is never serialized into configuration.
+    /// Indicator (never the value) that a bot token is present in the
+    /// SecretStore. Owned by the SecretStore API — the config page never
+    /// writes it directly.
     /// </summary>
     public bool BotTokenConfigured { get; set; }
 
     /// <summary>
-    /// Gets or sets the guild allowlist. Empty means the bot ignores every
-    /// guild. UI (M1.5) edits this as strings — Discord snowflakes exceed
-    /// JavaScript's Number.MAX_SAFE_INTEGER.
+    /// Discord guild IDs where the bot accepts commands (M1.4).
+    /// Serialized as strings so browser round-trips cannot corrupt
+    /// snowflakes beyond 2^53 (see GuildIdListJsonConverter).
     /// </summary>
-    public List<ulong> GuildAllowlist { get; set; } = [];
-
-    // ---- M2: SSO ----------------------------------------------------------
+    [JsonConverter(typeof(GuildIdListJsonConverter))]
+    public List<ulong> GuildAllowlist { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets a value indicating whether Discord SSO login is enabled.
+    /// Where slash commands are registered (M1.2).
     /// </summary>
+    public CommandScope CommandScope { get; set; } = CommandScope.GuildOnly;
+
+    /// <summary>Enable Discord single sign-on (M2).</summary>
     public bool SsoEnabled { get; set; }
 
-    // ---- M3: presence -----------------------------------------------------
-
-    /// <summary>
-    /// Gets or sets a value indicating whether Rich Presence publishing is enabled.
-    /// </summary>
+    /// <summary>Enable Discord Rich Presence (M3).</summary>
     public bool PresenceEnabled { get; set; }
 
-    // ---- M4: music --------------------------------------------------------
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the music bot commands are enabled.
-    /// </summary>
+    /// <summary>Enable music bot commands (M4).</summary>
     public bool MusicEnabled { get; set; }
 
-    // ---- M5: gamification -------------------------------------------------
-
-    /// <summary>
-    /// Gets or sets a value indicating whether leaderboards and achievements are enabled.
-    /// </summary>
+    /// <summary>Enable leaderboards and achievements (M5).</summary>
     public bool GamificationEnabled { get; set; }
 
-    // ---- M6: accounts -----------------------------------------------------
+    /// <summary>Enable account linking and onboarding (M6).</summary>
+    public bool AccountsEnabled { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether account linking and onboarding are enabled.
+    /// Validation rules (M1.2): guild IDs must be positive snowflakes and
+    /// unique. Jellyfin's configuration pipeline does not invoke this
+    /// automatically — the API layer and tests call it.
     /// </summary>
-    public bool AccountsEnabled { get; set; }
+    /// <param name="validationContext">Validation context.</param>
+    /// <returns>Validation results; empty when valid.</returns>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        _ = validationContext;
+
+        var seen = new HashSet<ulong>();
+        for (var i = 0; i < GuildAllowlist.Count; i++)
+        {
+            var id = GuildAllowlist[i];
+            if (id == 0)
+            {
+                yield return new ValidationResult(
+                    $"GuildAllowlist[{i}] must be a valid Discord guild ID (non-zero snowflake).",
+                    new[] { nameof(GuildAllowlist) });
+            }
+            else if (!seen.Add(id))
+            {
+                yield return new ValidationResult(
+                    $"GuildAllowlist contains duplicate entry {id}.",
+                    new[] { nameof(GuildAllowlist) });
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(ApplicationId) &&
+            !ApplicationId.All(char.IsDigit))
+        {
+            yield return new ValidationResult(
+                "ApplicationId must contain only digits (Discord application IDs are numeric).",
+                new[] { nameof(ApplicationId) });
+        }
+    }
 }
