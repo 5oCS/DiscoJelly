@@ -1,0 +1,62 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify tag matches Directory.Build.props version
+        run: |
+          PROP_VERSION=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "Directory.Build.props: $PROP_VERSION  tag: $TAG_VERSION"
+          if [ "$PROP_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Tag v$TAG_VERSION does not match Directory.Build.props Version $PROP_VERSION"
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore DiscoJelly.sln
+
+      - name: Build
+        run: dotnet build DiscoJelly.sln -c Release --no-restore
+
+      - name: Test
+        run: >
+          dotnet test DiscoJelly.sln -c Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+
+      - name: Generate manifest
+        run: python3 scripts/manifest.py --output dist/manifest.json
+
+      - name: Validate manifest
+        run: python3 scripts/manifest.py --check dist/manifest.json
+
+      - name: Package zip
+        run: python3 scripts/package.py --output dist
+
+      - name: Create draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/*.zip
+            dist/manifest.json
+          body_path: docs/release-notes.md

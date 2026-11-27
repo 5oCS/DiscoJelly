@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+dist/
+.vs/
+*.user
+*.suo
+TestResults/
+*.trx
+
+# Packaging output
+*.zip
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

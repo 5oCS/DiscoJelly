@@ -1,0 +1,119 @@
+<div data-role="page" id="DiscoJellyConfigPage" class="page type-interior pluginConfigurationPage"
+     data-controller="__plugin/DiscoJelly.js">
+    <div class="content-primary">
+        <div class="verticalSection">
+            <div class="sectionTitleContainer">
+                <h2 class="sectionTitle">DiscoJelly</h2>
+                <div class="sectionTitleContainer">
+                    <span class="secondaryText">Unified Discord integration for Jellyfin</span>
+                </div>
+            </div>
+        </div>
+
+        <form id="DiscoJellyConfigForm">
+            <!-- ===================== Bot (M1) ===================== -->
+            <details class="verticalSection" open>
+                <summary class="sectionTitle" style="cursor: pointer;">Bot <span class="secondaryText">— M1</span></summary>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ApplicationId">Discord Application ID</label>
+                    <input id="ApplicationId" name="ApplicationId" type="text" is="emby-input"
+                           inputmode="numeric" pattern="[0-9]*" />
+                    <div class="fieldDescription">
+                        The Application (client) ID from the Discord Developer Portal.
+                        The bot token is stored encrypted by the SecretStore and is never written to configuration.
+                    </div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="BotTokenConfigured" type="checkbox" is="emby-checkbox" disabled="disabled" />
+                        <span>Bot token stored in SecretStore</span>
+                    </label>
+                    <div class="fieldDescription" id="BotTokenStatus">
+                        Status is managed by the M1 config section.
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== SSO (M2) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Discord SSO <span class="secondaryText">— M2</span></summary>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="SsoEnabled" name="SsoEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enable Discord single sign-on</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Lets users log in to Jellyfin with their Discord account (OAuth2 + PKCE).
+                        Role mapping to Jellyfin administrators and library access is configured in M2.
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== Presence (M3) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Rich Presence <span class="secondaryText">— M3</span></summary>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="PresenceEnabled" name="PresenceEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enable Discord Rich Presence</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Shows what each linked user is watching or listening to on their Discord profile.
+                        Per-user privacy controls and artwork settings arrive with M3.
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== Music (M4) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Music <span class="secondaryText">— M4</span></summary>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="MusicEnabled" name="MusicEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enable music bot commands</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Play, queue, shuffle, and skip Jellyfin audio in Discord voice channels.
+                        Channel restrictions and volume defaults land with M4.
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== Gamification (M5) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Gamification <span class="secondaryText">— M5</span></summary>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="GamificationEnabled" name="GamificationEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enable leaderboards and achievements</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Playback-time leaderboards, achievement badges, and the /account, /leaderboard,
+                        /achievements pages. Designed from Jellix (GPL-3.0).
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== Accounts (M6) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Accounts &amp; Onboarding <span class="secondaryText">— M6</span></summary>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="AccountsEnabled" name="AccountsEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enable account linking and onboarding</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Discord account linking with single-use password tickets, guided onboarding for new
+                        users, health monitoring, audit logging, and admin controls. Designed from Jellix (GPL-3.0).
+                    </div>
+                </div>
+            </details>
+
+            <div>
+                <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                    <span>Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
