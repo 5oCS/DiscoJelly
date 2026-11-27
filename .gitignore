@@ -18,3 +18,7 @@ TestResults/
 # OS
 .DS_Store
 Thumbs.db
+
+# Python tooling (scripts/)
+__pycache__/
+*.pyc
