@@ -92,15 +92,159 @@
             <!-- ===================== SSO (M2) ===================== -->
             <details class="verticalSection">
                 <summary class="sectionTitle" style="cursor: pointer;">Discord SSO <span class="secondaryText">— M2</span></summary>
+
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label">
                         <input id="SsoEnabled" name="SsoEnabled" type="checkbox" is="emby-checkbox" />
                         <span>Enable Discord single sign-on</span>
                     </label>
                     <div class="fieldDescription">
-                        Lets users log in to Jellyfin with their Discord account (OAuth2 + PKCE).
-                        Role mapping to Jellyfin administrators and library access is configured in M2.
+                        Adds a &ldquo;Sign in with Discord&rdquo; button to the Jellyfin login page
+                        (OAuth2 + PKCE). The application (client) ID is shared with the Bot section above.
                     </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="SsoClientSecretInput">OAuth client secret</label>
+                    <input id="SsoClientSecretInput" type="password" is="emby-input"
+                           autocomplete="new-password"
+                           placeholder="Discord application client secret" />
+                    <div class="fieldDescription">
+                        Stored encrypted in the SecretStore &mdash; never in configuration JSON.
+                        Register the redirect URI below on the Discord application.
+                    </div>
+                    <div style="display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap; margin-top: 0.5em;">
+                        <button is="emby-button" type="button" id="SsoSecretSet" class="raised emby-button">
+                            <span>Store Secret</span>
+                        </button>
+                        <button is="emby-button" type="button" id="SsoSecretClear" class="raised emby-button">
+                            <span>Clear Secret</span>
+                        </button>
+                        <label class="emby-checkbox-label" style="margin: 0;">
+                            <input id="SsoClientSecretConfigured" type="checkbox" is="emby-checkbox"
+                                   disabled="disabled" />
+                            <span>secret configured</span>
+                        </label>
+                        <span id="SsoSecretFeedback" class="fieldDescription" style="margin: 0;"></span>
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="SsoRedirectUri">Redirect URI (register with Discord)</label>
+                    <div style="display: flex; gap: 0.6em;">
+                        <input id="SsoRedirectUri" type="text" is="emby-input" readonly="readonly"
+                               style="flex: 1;" />
+                        <button is="emby-button" type="button" id="SsoRedirectCopy" class="raised emby-button">
+                            <span>Copy</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="SsoOnlyForLinked" name="SsoOnlyForLinked" type="checkbox" is="emby-checkbox" />
+                        <span>SSO-only for linked users (no password login)</span>
+                    </label>
+                    <div class="fieldDescription">
+                        When checked, accounts bound to Discord can only sign in through Discord.
+                        Unlinked accounts keep normal password login.
+                    </div>
+                </div>
+
+                <div class="selectContainer">
+                    <label class="selectLabel" for="SsoUserPolicy">Unlinked Discord user policy</label>
+                    <select id="SsoUserPolicy" name="SsoUserPolicy" style="width: 100%;">
+                        <option value="0">Link only &mdash; deny until an admin links the account</option>
+                        <option value="1">Auto-create &mdash; create a Jellyfin user on first sign-in</option>
+                    </select>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="SsoGuildId">Discord guild ID (server gate)</label>
+                    <input id="SsoGuildId" name="SsoGuildId" type="text" is="emby-input"
+                           placeholder="e.g. 112233445566778899" />
+                    <div class="fieldDescription">
+                        When set, only members of this guild may sign in. Requires the bot token
+                        (Bot section). Enable the <em>Server Members Intent</em> on the Discord
+                        application for live role updates.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="RoleAdminIds">Admin roles (one snowflake per line)</label>
+                    <textarea id="RoleAdminIds" name="RoleAdminIds" rows="3" is="emby-input"
+                              placeholder="role id&#10;role id"></textarea>
+                    <div class="fieldDescription">
+                        Discord roles that grant Jellyfin administrator. Empty = role-based admin disabled.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="RoleLibraryMap">Role &rarr; library map</label>
+                    <textarea id="RoleLibraryMap" name="RoleLibraryMap" rows="4" is="emby-input"
+                              placeholder="roleId=libraryGuid,libraryGuid"></textarea>
+                    <div class="fieldDescription">
+                        One mapping per line: a Discord role ID, then &ldquo;=&rdquo;, then Jellyfin
+                        library item IDs separated by commas. Users see exactly the libraries their
+                        roles grant. Lines without a match fall back to the defaults below.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="DefaultLibraryIds">Default library IDs</label>
+                    <textarea id="DefaultLibraryIds" name="DefaultLibraryIds" rows="3" is="emby-input"
+                              placeholder="libraryGuid&#10;libraryGuid"></textarea>
+                    <div class="fieldDescription">
+                        Libraries granted when no role mapping matches (empty = no libraries).
+                    </div>
+                </div>
+
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="RevokeOnRoleLoss" name="RevokeOnRoleLoss" type="checkbox" is="emby-checkbox" />
+                        <span>Revoke grants when Discord roles are lost</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Unchecked = grants are only ever added, never removed by role changes.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="RoleSyncIntervalMinutes">Role sync interval (minutes)</label>
+                    <input id="RoleSyncIntervalMinutes" name="RoleSyncIntervalMinutes" type="number"
+                           min="1" max="1440" is="emby-input" />
+                    <div class="fieldDescription">
+                        Background reconciliation period; role changes also apply at login and
+                        immediately on gateway events.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel">Health</label>
+                    <div style="display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap;">
+                        <button is="emby-button" type="button" id="SsoHealthCheck" class="raised emby-button">
+                            <span id="SsoHealthLabel">Check SSO Health</span>
+                        </button>
+                        <span id="SsoHealthResult" class="fieldDescription" style="margin: 0;"></span>
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="SsoLinkCode">Link my Discord account</label>
+                    <div style="display: flex; gap: 0.6em;">
+                        <input id="SsoLinkCode" type="text" is="emby-input" inputmode="numeric"
+                               maxlength="6" placeholder="6-digit code from Discord /admin-link"
+                               style="flex: 1;" />
+                        <button is="emby-button" type="button" id="SsoLinkSubmit" class="raised emby-button">
+                            <span>Link</span>
+                        </button>
+                    </div>
+                    <div class="fieldDescription">
+                        In Discord, run <code>/admin-link</code> (requires Manage Server), then paste
+                        the code here within 5 minutes. Binds <em>your</em> logged-in Jellyfin account
+                        to that Discord identity.
+                    </div>
+                    <span id="SsoLinkFeedback" class="fieldDescription" style="margin: 0;"></span>
                 </div>
             </details>
 

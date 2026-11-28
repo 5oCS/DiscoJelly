@@ -72,6 +72,53 @@ export default function (view) {
                 el.checked = !!config[key];
             }
         }
+
+        // --- M2 SSO (issue #30) ---
+        view.querySelector('#SsoOnlyForLinked').checked = !!config.SsoOnlyForLinked;
+        view.querySelector('#SsoUserPolicy').value =
+            (config.SsoUserPolicy === 'AutoCreate' || config.SsoUserPolicy === 1) ? '1' : '0';
+        view.querySelector('#SsoGuildId').value = config.SsoGuildId || '';
+        view.querySelector('#RoleAdminIds').value =
+            (config.RoleAdminIds || []).join('\n');
+        view.querySelector('#RoleLibraryMap').value =
+            renderRoleLibraryMap(config.RoleLibraryMap);
+        view.querySelector('#DefaultLibraryIds').value =
+            (config.DefaultLibraryIds || []).join('\n');
+        view.querySelector('#RevokeOnRoleLoss').checked = !!config.RevokeOnRoleLoss;
+        view.querySelector('#RoleSyncIntervalMinutes').value =
+            config.RoleSyncIntervalMinutes || 15;
+        view.querySelector('#SsoClientSecretConfigured').checked =
+            !!config.SsoClientSecretConfigured;
+    }
+
+    function renderRoleLibraryMap(map) {
+        if (!Array.isArray(map)) {
+            return '';
+        }
+        return map.map(function (entry) {
+            return entry.RoleId + '=' + (entry.LibraryIds || []).join(',');
+        }).join('\n');
+    }
+
+    function parseRoleLibraryMap(text) {
+        return String(text || '')
+            .split(/[\r\n]+/)
+            .map(function (line) { return line.trim(); })
+            .filter(function (line) { return line.length > 0; })
+            .map(function (line) {
+                const eq = line.indexOf('=');
+                if (eq <= 0) {
+                    return null; // ignore malformed lines instead of failing the save
+                }
+                return {
+                    RoleId: line.slice(0, eq).trim(),
+                    LibraryIds: line.slice(eq + 1)
+                        .split(/[\s,]+/)
+                        .map(function (s) { return s.trim(); })
+                        .filter(function (s) { return s.length > 0; })
+                };
+            })
+            .filter(function (entry) { return entry !== null; });
     }
 
     function parseAllowlist(text) {
@@ -92,8 +139,20 @@ export default function (view) {
                 config[key] = el.checked;
             }
         }
-        // BotTokenConfigured is owned by the SecretStore (M1) — never written
-        // from this page.
+
+        // --- M2 SSO (issue #30) ---
+        config.SsoOnlyForLinked = view.querySelector('#SsoOnlyForLinked').checked;
+        config.SsoUserPolicy = view.querySelector('#SsoUserPolicy').value === '1' ? 1 : 0;
+        config.SsoGuildId = view.querySelector('#SsoGuildId').value.trim();
+        config.RoleAdminIds = parseAllowlist(view.querySelector('#RoleAdminIds').value);
+        config.RoleLibraryMap = parseRoleLibraryMap(view.querySelector('#RoleLibraryMap').value);
+        config.DefaultLibraryIds = parseAllowlist(view.querySelector('#DefaultLibraryIds').value);
+        config.RevokeOnRoleLoss = view.querySelector('#RevokeOnRoleLoss').checked;
+        const interval = parseInt(view.querySelector('#RoleSyncIntervalMinutes').value, 10);
+        config.RoleSyncIntervalMinutes = (isNaN(interval) || interval < 1) ? 15 : interval;
+
+        // BotTokenConfigured / SsoClientSecretConfigured are owned by the
+        // SecretStore — never written from this page.
         return config;
     }
 
@@ -202,6 +261,147 @@ export default function (view) {
     }
 
     // ------------------------------------------------------------------
+    // SSO admin API + controls (M2, issue #30)
+    // ------------------------------------------------------------------
+    function ssoApi(path, options = {}) {
+        const headers = {
+            'Accept': 'application/json',
+            'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() +
+                '", Client="DiscoJelly", Device="DiscoJellyConfigPage", ' +
+                'DeviceId="discojelly-config", Version="1.0.0"'
+        };
+        if (options.body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+        }
+        return fetch(ApiClient.getUrl(path), {
+            method: options.method || 'GET',
+            headers: headers,
+            body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+            }
+            const type = response.headers.get('content-type') || '';
+            return type.indexOf('json') >= 0 ? response.json() : response.text();
+        });
+    }
+
+    function setSecretFeedback(text, ok) {
+        const el = view.querySelector('#SsoSecretFeedback');
+        el.textContent = text;
+        el.style.color = ok ? '#2e7d32' : '#c62828';
+    }
+
+    function loadSsoStatus() {
+        return ssoApi('DiscoJelly/api/sso/Status').then(function (status) {
+            view.querySelector('#SsoRedirectUri').value = status.RedirectUri || '';
+            view.querySelector('#SsoClientSecretConfigured').checked = !!status.ClientSecretConfigured;
+        }).catch(function () {
+            view.querySelector('#SsoRedirectUri').value =
+                ApiClient.getUrl('DiscordAuth/Callback').replace(/\/web\/?$/, '/DiscordAuth/Callback');
+        });
+    }
+
+    function onSetSsoSecret() {
+        const input = view.querySelector('#SsoClientSecretInput');
+        const value = input.value.trim();
+        if (!value) {
+            setSecretFeedback('Enter the client secret first.', false);
+            return;
+        }
+        setSecretFeedback('Storing…', true);
+        ssoApi('DiscoJelly/api/sso/Secret', { method: 'POST', body: { Value: value } })
+            .then(function () {
+                input.value = '';
+                view.querySelector('#SsoClientSecretConfigured').checked = true;
+                setSecretFeedback('Secret stored (encrypted).', true);
+            })
+            .catch(function (err) {
+                setSecretFeedback('Failed to store secret (' + err.message + ')', false);
+            });
+    }
+
+    function onClearSsoSecret() {
+        setSecretFeedback('Clearing…', true);
+        ssoApi('DiscoJelly/api/sso/Secret', { method: 'DELETE' })
+            .then(function () {
+                view.querySelector('#SsoClientSecretInput').value = '';
+                view.querySelector('#SsoClientSecretConfigured').checked = false;
+                setSecretFeedback('Secret cleared.', true);
+            })
+            .catch(function (err) {
+                setSecretFeedback('Failed to clear secret (' + err.message + ')', false);
+            });
+    }
+
+    function onCopyRedirect() {
+        const input = view.querySelector('#SsoRedirectUri');
+        input.select();
+        input.setSelectionRange(0, 99999);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(input.value).catch(function () {
+                document.execCommand('copy');
+            });
+        } else {
+            document.execCommand('copy');
+        }
+        setSecretFeedback('Redirect URI copied.', true);
+    }
+
+    function onSsoHealth() {
+        const button = view.querySelector('#SsoHealthCheck');
+        const label = view.querySelector('#SsoHealthLabel');
+        const result = view.querySelector('#SsoHealthResult');
+        button.disabled = true;
+        label.textContent = 'Checking…';
+        ssoApi('DiscoJelly/api/sso/Health').then(function (health) {
+            const parts = [];
+            parts.push(health.Configured ? '✓ configured' : '✗ ' + (health.Error || 'not configured'));
+            if (health.BotPingOk === true) {
+                parts.push('✓ bot token live');
+            } else if (health.BotPingOk === false) {
+                parts.push('✗ bot: ' + (health.BotPingError || 'rejected'));
+            }
+            if (health.BotInGuild === true) {
+                parts.push('✓ bot in guild');
+            } else if (health.BotInGuild === false) {
+                parts.push('✗ bot not in guild');
+            }
+            result.textContent = parts.join(' · ');
+            result.style.color = health.Configured && health.BotPingOk !== false ? '#2e7d32' : '#c62828';
+        }).catch(function (err) {
+            result.textContent = 'Health check failed (' + err.message + ')';
+            result.style.color = '#c62828';
+        }).finally(function () {
+            button.disabled = false;
+            label.textContent = 'Check SSO Health';
+        });
+    }
+
+    function onSsoLink() {
+        const input = view.querySelector('#SsoLinkCode');
+        const feedback = view.querySelector('#SsoLinkFeedback');
+        const code = input.value.trim();
+        if (!/^\d{6}$/.test(code)) {
+            feedback.textContent = 'Enter the 6-digit code from Discord.';
+            feedback.style.color = '#c62828';
+            return;
+        }
+        feedback.textContent = 'Linking…';
+        feedback.style.color = '#2e7d32';
+        ssoApi('DiscordAuth/Link', { method: 'POST', body: { Code: code } })
+            .then(function (result) {
+                input.value = '';
+                feedback.textContent = '✓ Linked to Discord account "' + result.DiscordUsername + '".';
+                feedback.style.color = '#2e7d32';
+            })
+            .catch(function (err) {
+                feedback.textContent = 'Link failed (' + err.message + '). Codes expire after 5 minutes.';
+                feedback.style.color = '#c62828';
+            });
+    }
+
+    // ------------------------------------------------------------------
     // Wiring
     // ------------------------------------------------------------------
     view.addEventListener('viewshow', function () {
@@ -215,6 +415,7 @@ export default function (view) {
         });
         loadStatus();
         loadTokenFlag();
+        loadSsoStatus();
     });
 
     view.querySelector('#DiscoJellyConfigForm').addEventListener('submit', function (e) {
@@ -237,4 +438,9 @@ export default function (view) {
     view.querySelector('#BotTokenClear').addEventListener('click', onClearToken);
     view.querySelector('#BotStatusRefresh').addEventListener('click', loadStatus);
     view.querySelector('#BotTestConnection').addEventListener('click', onTestConnection);
+    view.querySelector('#SsoSecretSet').addEventListener('click', onSetSsoSecret);
+    view.querySelector('#SsoSecretClear').addEventListener('click', onClearSsoSecret);
+    view.querySelector('#SsoRedirectCopy').addEventListener('click', onCopyRedirect);
+    view.querySelector('#SsoHealthCheck').addEventListener('click', onSsoHealth);
+    view.querySelector('#SsoLinkSubmit').addEventListener('click', onSsoLink);
 }
