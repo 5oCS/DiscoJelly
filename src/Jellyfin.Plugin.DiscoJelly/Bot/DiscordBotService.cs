@@ -26,6 +26,7 @@ public sealed class DiscordBotService : BackgroundService
     private readonly IDiscordGateway _gateway;
     private readonly IPluginConfigProvider _config;
     private readonly CommandRegistry _commands;
+    private readonly SsoCommands? _ssoCommands;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly Random _random;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -46,13 +47,15 @@ public sealed class DiscordBotService : BackgroundService
     /// <param name="config">Live plugin configuration.</param>
     /// <param name="commands">Command registry.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="ssoCommands">SSO command registrar (M2); optional so M1 tests construct unchanged.</param>
     public DiscordBotService(
         ISecretStore secrets,
         IDiscordGateway gateway,
         IPluginConfigProvider config,
         CommandRegistry commands,
-        ILogger<DiscordBotService> logger)
-        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay)
+        ILogger<DiscordBotService> logger,
+        SsoCommands? ssoCommands = null)
+        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands)
     {
     }
 
@@ -67,8 +70,10 @@ public sealed class DiscordBotService : BackgroundService
         CommandRegistry commands,
         ILogger<DiscordBotService> logger,
         Random random,
-        Func<TimeSpan, CancellationToken, Task> delay)
+        Func<TimeSpan, CancellationToken, Task> delay,
+        SsoCommands? ssoCommands = null)
     {
+        _ssoCommands = ssoCommands;
         _secrets = secrets;
         _gateway = gateway;
         _config = config;
@@ -124,6 +129,7 @@ public sealed class DiscordBotService : BackgroundService
         if (Interlocked.Exchange(ref _placeholdersRegistered, 1) == 0)
         {
             new PlaceholderCommands().RegisterAll(_commands);
+            _ssoCommands?.Register(_commands);
         }
 
         var attempt = 0;

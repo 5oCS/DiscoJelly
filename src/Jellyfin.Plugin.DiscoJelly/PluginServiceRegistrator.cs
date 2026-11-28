@@ -1,10 +1,15 @@
 using Jellyfin.Plugin.DiscoJelly.Api;
+using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
+using Jellyfin.Plugin.DiscoJelly.Middleware;
 using Jellyfin.Plugin.DiscoJelly.Security;
+using Jellyfin.Plugin.DiscoJelly.Sso;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -18,9 +23,11 @@ namespace Jellyfin.Plugin.DiscoJelly;
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     /// <summary>
-    /// Called by Jellyfin after plugin assembly load. Registers M1
-    /// services: encrypted secret store, config provider, command registry,
-    /// Discord gateway, and the hosted bot service.
+    /// Called by Jellyfin after plugin assembly load. Registers M1 services
+    /// (encrypted secret store, config provider, command registry, Discord
+    /// gateway, hosted bot service) and the M2 Discord SSO services
+    /// (issues #24–#30): state/PKCE store, OAuth service, link store,
+    /// authentication provider, login-button injection, role reconciler.
     /// </summary>
     /// <param name="serviceCollection">Jellyfin's service collection.</param>
     /// <param name="applicationHost">Server application host.</param>
@@ -56,10 +63,56 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(static provider =>
             provider.GetRequiredService<DiscordBotService>());
 
-        // NOTE: BotApiController is intentionally NOT registered. Jellyfin
-        // calls AddControllersAsServices(); a shared singleton controller
-        // would race on per-request ControllerContext state. The framework
-        // builds one instance per request via ActivatorUtilities, which
-        // resolves the constructor dependencies registered above.
+        // --- M2: Discord SSO (issues #24–#30) -----------------------------
+
+        // Browser-flow stores: authorize-state/PKCE, one-time handoff, and
+        // Discord link codes. All in-memory and process-local (single Jellyfin
+        // process; a restart drops in-flight flows, which is safe — they are
+        // short-lived and single-use).
+        serviceCollection.AddSingleton<OAuthStateStore>();
+        serviceCollection.AddSingleton<SsoHandoffStore>();
+        serviceCollection.AddSingleton<LinkCodeStore>();
+
+        // Jellyfin ↔ Discord account links (persisted JSON in the plugin
+        // data directory; the M6 schema replaces the file format).
+        serviceCollection.AddSingleton<ILinkStore>(static provider =>
+            new LinkStore(
+                provider.GetRequiredService<ILogger<LinkStore>>(),
+                static () => Plugin.Instance?.DataFolderPath
+                             ?? throw new InvalidOperationException(
+                                 "DiscoJelly plugin instance is not initialized yet")));
+
+        // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
+        // the only host is discord.com, endpoints are absolute, and
+        // SocketsHttpHandler handles connection pooling + DNS refresh.
+        serviceCollection.AddSingleton<IDiscordOAuthService>(static provider =>
+            new DiscordOAuthService(
+                new HttpClient(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<ISecretStore>(),
+                provider.GetRequiredService<ILogger<DiscordOAuthService>>()));
+
+        serviceCollection.AddSingleton<IRoleSyncService, RoleSyncService>();
+
+        // /admin-link command; handed to the bot service (optional ctor
+        // parameter) so M1 tests keep constructing it unchanged.
+        serviceCollection.AddSingleton<SsoCommands>();
+
+        // Authentication provider: registered as IAuthenticationProvider so
+        // Jellyfin's UserManager picks it up from DI (M2.5, issue #27).
+        serviceCollection.AddSingleton<IAuthenticationProvider, DiscoJellyAuthenticationProvider>();
+
+        // Login-button script injection into /web/ pages (M2.7, issue #29).
+        // IStartupFilter is the plugin-side door into the ASP.NET pipeline.
+        serviceCollection.AddSingleton<IStartupFilter, SsoStartupFilter>();
+
+        // Periodic role reconciliation (M2.6, issue #28, trigger 2).
+        serviceCollection.AddHostedService<RoleSyncBackgroundService>();
+
+        // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
+        // AddControllersAsServices(); a shared singleton controller would
+        // race on per-request ControllerContext state. The framework builds
+        // one instance per request via ActivatorUtilities, which resolves
+        // the constructor dependencies registered above.
     }
 }
