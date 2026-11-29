@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiscoJelly — Discord presence link</title>
+<style>
+  body { font-family: sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.3rem; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.2rem; margin: 1rem 0; }
+  .ok { color: #1a7f37; }
+  .err { color: #b00020; }
+  .muted { color: #666; font-size: .9rem; }
+  button { font-size: 1rem; padding: .5rem 1.1rem; border-radius: 6px; border: 1px solid #888; background: #f5f5f5; cursor: pointer; }
+  button.primary { background: #5865f2; border-color: #5865f2; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status-line { margin-top: .6rem; }
+  a { color: #5865f2; }
+</style>
+</head>
+<body>
+<h1>Discord Rich Presence</h1>
+<p class="muted">Link this Jellyfin account to your Discord account so playback
+shows on your Discord profile. Presence obeys the privacy gates configured by
+your administrator (media-kind toggles, private tags, opt-outs) and never
+exposes tags, ratings, library names, or server details.</p>
+
+<div class="card">
+  <div id="status-line">Checking link status…</div>
+  <div style="margin-top: 1rem; display: flex; gap: .6rem;">
+    <button id="link-btn" class="primary" disabled>Link Discord account</button>
+    <button id="unlink-btn" disabled>Unlink</button>
+  </div>
+  <div id="action-msg" class="muted" style="margin-top: .8rem;"></div>
+</div>
+
+<p class="muted">Unlinking clears your live presence immediately. Linking uses
+Discord's OAuth consent screen — this page never sees your Discord password.</p>
+
+<script>
+(function () {
+  var statusLine = document.getElementById('status-line');
+  var linkBtn = document.getElementById('link-btn');
+  var unlinkBtn = document.getElementById('unlink-btn');
+  var actionMsg = document.getElementById('action-msg');
+
+  function token() {
+    // Preferred: the page runs inside the web client, which exposes
+    // ApiClient globally (same mechanism the plugin config pages use).
+    try {
+      if (typeof ApiClient !== 'undefined' && ApiClient.accessToken) {
+        var t = ApiClient.accessToken();
+        if (t) return t;
+      }
+    } catch (e) { /* fall through */ }
+    // Standalone load: read the same credential blob M2's handoff writes.
+    try {
+      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || 'null');
+      if (creds && creds.Servers && creds.Servers.length && creds.Servers[0].AccessToken) {
+        return creds.Servers[0].AccessToken;
+      }
+    } catch (e) { /* storage blocked */ }
+    return null;
+  }
+
+  function api(path, options) {
+    var opts = options || {};
+    opts.headers = Object.assign({}, opts.headers, {
+      'X-Emby-Token': token(),
+      'Content-Type': 'application/json'
+    });
+    return fetch(path, opts);
+  }
+
+  function setButtons(state) {
+    linkBtn.disabled = state.linked || !state.enabled || !state.redirectConfigured;
+    unlinkBtn.disabled = !state.linked;
+  }
+
+  function render(state) {
+    if (state.linked) {
+      statusLine.innerHTML = 'Linked to Discord: <strong class="ok">' +
+        (state.discordTag ? escapeHtml(state.discordTag) : 'connected') +
+        '</strong>' +
+        (state.enabled ? '' : ' <span class="muted">(presence is disabled by your administrator)</span>');
+    } else if (!state.enabled) {
+      statusLine.innerHTML = '<span class="muted">Presence is disabled by your administrator.</span>';
+    } else if (!state.redirectConfigured) {
+      statusLine.innerHTML = '<span class="err">Presence redirect URI is not configured — ask your administrator.</span>';
+    } else {
+      statusLine.innerHTML = 'Not linked. <span class="muted">Linking opts this account in to presence.</span>';
+    }
+    setButtons(state);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function refresh() {
+    if (!token()) {
+      statusLine.innerHTML = '<span class="err">No Jellyfin session found. Open this page while signed in to Jellyfin.</span>';
+      return Promise.resolve(null);
+    }
+    return api('DiscoJelly/api/presence/Status').then(function (r) {
+      if (!r.ok) throw new Error('status ' + r.status);
+      return r.json();
+    }).then(function (state) {
+      render(state);
+      return state;
+    }).catch(function (err) {
+      statusLine.innerHTML = '<span class="err">Could not load status (' + escapeHtml(err.message) + ').</span>';
+      return null;
+    });
+  }
+
+  linkBtn.addEventListener('click', function () {
+    actionMsg.textContent = 'Opening Discord consent…';
+    api('DiscoJelly/api/presence/Link', { method: 'POST' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('link start ' + r.status);
+        return r.json();
+      })
+      .then(function (start) { window.location.href = start.Url; })
+      .catch(function (err) {
+        actionMsg.textContent = 'Could not start linking (' + err.message + ').';
+      });
+  });
+
+  unlinkBtn.addEventListener('click', function () {
+    actionMsg.textContent = 'Unlinking…';
+    api('DiscoJelly/api/presence/Unlink', { method: 'POST' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('unlink ' + r.status);
+        return r.json();
+      })
+      .then(function () {
+        actionMsg.textContent = 'Unlinked. Live presence cleared.';
+        return refresh();
+      })
+      .catch(function (err) {
+        actionMsg.textContent = 'Unlink failed (' + err.message + ').';
+      });
+  });
+
+  // Deep-link feedback from the OAuth callback redirect.
+  (function initialMessage() {
+    var qs = new URLSearchParams(window.location.search);
+    if (qs.get('linked') === '1') actionMsg.textContent = 'Linked. Presence will appear on your next playback.';
+    else if (qs.get('error')) actionMsg.textContent = 'Linking failed: ' + qs.get('error');
+  })();
+
+  refresh();
+})();
+</script>
+</body>
+</html>

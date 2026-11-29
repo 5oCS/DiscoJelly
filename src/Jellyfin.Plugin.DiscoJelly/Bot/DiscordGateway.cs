@@ -129,6 +129,25 @@ public sealed class DiscordGateway : IDiscordGateway
     }
 
     /// <inheritdoc />
+    public async Task SetPresenceAsync(string? details, string? state, bool listening, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (details is null)
+        {
+            // Null game clears the bot's activity (Discord.Net semantics).
+            await _client.SetGameAsync(null, null, Discord.ActivityType.Watching).ConfigureAwait(false);
+            return;
+        }
+
+        // Degraded single-line presence: SetGameAsync cannot carry a
+        // separate state field, so the mapper's two lines are joined.
+        var text = string.IsNullOrEmpty(state) ? details : $"{details} — {state}";
+        await _client
+            .SetGameAsync(text, null, listening ? Discord.ActivityType.Listening : Discord.ActivityType.Watching)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task OverwriteGlobalCommandsAsync(
         IReadOnlyList<CommandDefinition> commands,
         CancellationToken ct)

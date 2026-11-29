@@ -106,8 +106,66 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// </summary>
     public bool SsoSecretConfigured { get; set; }
 
-    /// <summary>Enable Discord Rich Presence (M3).</summary>
+    /// <summary>Enable Discord Rich Presence (M3, issue #38).</summary>
     public bool PresenceEnabled { get; set; }
+
+    /// <summary>
+    /// Public base URL of this Jellyfin server used to build artwork links
+    /// (poster images) for presence activities. Must be an absolute
+    /// http(s) URL and must NOT be loopback — Discord cannot reach
+    /// localhost (M3.5/#35). Empty = no artwork, fallback image only.
+    /// </summary>
+    public string PresencePublicUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Registered OAuth redirect URI for the presence link flow (M3.7/#37).
+    /// Must be added to the Discord application's redirect list alongside the
+    /// SSO redirect, e.g. https://server/DiscoJelly/api/presence/callback.
+    /// </summary>
+    public string PresenceRedirectUri { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Absolute http(s) URL of a fallback artwork image used when no
+    /// poster is available (M3.5/#35). Empty = activities ship without
+    /// assets rather than a placeholder.
+    /// </summary>
+    public string PresenceFallbackImage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Content kinds allowed to publish presence (M3.4/#34). Stored as
+    /// names ("Movie", "Episode", "Song") so the config page can round-trip
+    /// them; anything not listed is filtered, and unknown kinds are always
+    /// denied (deny-by-default). Empty by default: XmlSerializer appends
+    /// XML elements onto a non-empty list default at load time (observed
+    /// duplication on restart), and deny-by-default means nothing publishes
+    /// until an operator enables a kind here.
+    /// </summary>
+    public List<string> PresenceKinds { get; set; } = new();
+
+    /// <summary>
+    /// When true, a paused playback clears presence instead of publishing a
+    /// "(paused)" activity (M3.4/#34).
+    /// </summary>
+    public bool HideWhilePaused { get; set; }
+
+    /// <summary>
+    /// Seconds to keep the activity visible after playback stops before
+    /// clearing it (M3.6/#36). Clamped to 0–3600 at use sites; 0 = clear
+    /// immediately.
+    /// </summary>
+    public int PresenceClearDelaySeconds { get; set; } = 30;
+
+    /// <summary>
+    /// Item tags that mark content private — such items never publish
+    /// presence (M3.4/#34). Example: "hidden".
+    /// </summary>
+    public List<string> PresencePrivateTags { get; set; } = new();
+
+    /// <summary>
+    /// Jellyfin users who opted out of presence — no activity is ever
+    /// published for them (M3.4/#34).
+    /// </summary>
+    public List<Guid> PresenceOptOutUserIds { get; set; } = new();
 
     /// <summary>Enable music bot commands (M4).</summary>
     public bool MusicEnabled { get; set; }
@@ -207,5 +265,74 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
                 "RoleSyncIntervalMinutes must be between 1 and 1440.",
                 new[] { nameof(RoleSyncIntervalMinutes) });
         }
+
+        // --- Presence (M3.8/#38) ---
+        if (!string.IsNullOrWhiteSpace(PresenceRedirectUri) &&
+            (!Uri.TryCreate(PresenceRedirectUri, UriKind.Absolute, out var pr) ||
+             (pr.Scheme != Uri.UriSchemeHttps && pr.Scheme != Uri.UriSchemeHttp) ||
+             pr.IsLoopback))
+        {
+            yield return new ValidationResult(
+                "PresenceRedirectUri must be an absolute non-loopback http(s) URL (registered in the Discord application).",
+                new[] { nameof(PresenceRedirectUri) });
+        }
+
+        if (!string.IsNullOrWhiteSpace(PresencePublicUrl))
+        {
+            if (!Uri.TryCreate(PresencePublicUrl, UriKind.Absolute, out var pub) ||
+                (pub.Scheme != Uri.UriSchemeHttp && pub.Scheme != Uri.UriSchemeHttps))
+            {
+                yield return new ValidationResult(
+                    "PresencePublicUrl must be an absolute http(s) URL.",
+                    new[] { nameof(PresencePublicUrl) });
+            }
+            else if (pub.IsLoopback || IsLoopbackHost(pub.Host))
+            {
+                yield return new ValidationResult(
+                    "PresencePublicUrl must not be a loopback/localhost address — Discord cannot fetch artwork from it.",
+                    new[] { nameof(PresencePublicUrl) });
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(PresenceFallbackImage) &&
+            (!Uri.TryCreate(PresenceFallbackImage, UriKind.Absolute, out var fb) ||
+             (fb.Scheme != Uri.UriSchemeHttp && fb.Scheme != Uri.UriSchemeHttps)))
+        {
+            yield return new ValidationResult(
+                "PresenceFallbackImage must be an absolute http(s) URL.",
+                new[] { nameof(PresenceFallbackImage) });
+        }
+
+        var allowedKinds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Movie", "Episode", "Song",
+        };
+        for (var i = 0; i < PresenceKinds.Count; i++)
+        {
+            if (!allowedKinds.Contains(PresenceKinds[i]))
+            {
+                yield return new ValidationResult(
+                    $"PresenceKinds[{i}] must be one of Movie, Episode, Song.",
+                    new[] { nameof(PresenceKinds) });
+            }
+        }
+
+        if (PresenceClearDelaySeconds < 0 || PresenceClearDelaySeconds > 3600)
+        {
+            yield return new ValidationResult(
+                "PresenceClearDelaySeconds must be between 0 and 3600.",
+                new[] { nameof(PresenceClearDelaySeconds) });
+        }
+    }
+
+    /// <summary>Loopback host check that also covers IPv6 bracket form.</summary>
+    /// <param name="host">Host part of the URL.</param>
+    /// <returns>True when the host addresses the local machine.</returns>
+    private static bool IsLoopbackHost(string host)
+    {
+        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("[::1]", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("::1", StringComparison.OrdinalIgnoreCase);
     }
 }

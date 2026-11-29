@@ -31,7 +31,7 @@ public class PluginTests
     {
         var pages = CreatePlugin().GetPages().ToList();
 
-        Assert.Equal(2, pages.Count);
+        Assert.Equal(3, pages.Count);
 
         // Order matters: findBestConfigurationPage falls back to the first
         // candidate, so the HTML page must be registered first.
@@ -40,6 +40,10 @@ public class PluginTests
 
         Assert.Equal("DiscoJelly.js", pages[1].Name);
         Assert.EndsWith(".Web.config.js", pages[1].EmbeddedResourcePath);
+
+        // M3.7/#37 — user-facing presence link page.
+        Assert.Equal("DiscoJellyPresenceLink", pages[2].Name);
+        Assert.EndsWith(".Web.presenceLinkPage.html", pages[2].EmbeddedResourcePath);
     }
 
     [Fact]

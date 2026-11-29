@@ -54,5 +54,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             Name = Name + ".js",
             EmbeddedResourcePath = GetType().Namespace + ".Web.config.js"
         };
+
+        // User-facing presence link page (M3.7/#37) — served by
+        // GET /web/ConfigurationPage?name=DiscoJellyPresenceLink.
+        yield return new PluginPageInfo
+        {
+            Name = "DiscoJellyPresenceLink",
+            EmbeddedResourcePath = GetType().Namespace + ".Web.presenceLinkPage.html"
+        };
     }
 }
