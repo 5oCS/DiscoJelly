@@ -170,6 +170,23 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// <summary>Enable music bot commands (M4).</summary>
     public bool MusicEnabled { get; set; }
 
+    /// <summary>
+    /// Seconds without playback before the bot auto-leaves an empty/idle
+    /// voice channel (M4.2/#40).
+    /// </summary>
+    public int VoiceIdleSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// Role name allowed to control music beyond the allowlist gate
+    /// (empty = any allowlisted member may control; M4.5/#43).
+    /// </summary>
+    public string MusicDjRole { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Default playback volume percent (0-100) for new connections (M4.6/#44).
+    /// </summary>
+    public int MusicDefaultVolume { get; set; } = 100;
+
     /// <summary>Enable leaderboards and achievements (M5).</summary>
     public bool GamificationEnabled { get; set; }
 

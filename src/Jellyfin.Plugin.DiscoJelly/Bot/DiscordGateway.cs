@@ -63,6 +63,13 @@ public sealed class DiscordGateway : IDiscordGateway
     /// <inheritdoc />
     public int GuildCount => _client.Guilds.Count;
 
+    /// <summary>
+    /// The bot's socket client — shared with M4's voice factory so voice
+    /// and gateway events come from one connection (internal: not part of
+    /// the <see cref="IDiscordGateway"/> boundary).
+    /// </summary>
+    internal DiscordSocketClient SocketClient => _client;
+
     /// <inheritdoc />
     public bool IsConnected => _client.ConnectionState == ConnectionState.Connected;
 

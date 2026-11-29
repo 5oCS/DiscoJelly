@@ -4,6 +4,7 @@ using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
+using Jellyfin.Plugin.DiscoJelly.Music.Voice;
 using Jellyfin.Plugin.DiscoJelly.Presence;
 using Jellyfin.Plugin.DiscoJelly.Tracking;
 using Jellyfin.Plugin.DiscoJelly.Security;
@@ -149,6 +150,30 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlaybackTracker>();
         serviceCollection.AddHostedService(static provider =>
             provider.GetRequiredService<PlaybackTracker>());
+
+        // --- M4: Music in voice (issues #39–#46) --------------------------
+
+        // Voice gateway: shares the M1 socket client (same connection the
+        // bot already has) instead of opening a second gateway session.
+        serviceCollection.AddSingleton<IVoiceGateway>(static provider =>
+            new DiscordVoiceGateway(
+                ((DiscordGateway)provider.GetRequiredService<IDiscordGateway>()).SocketClient,
+                provider.GetRequiredService<ILogger<DiscordVoiceGateway>>()));
+
+        // Connection manager: one endpoint per guild, idle auto-leave,
+        // transparent voice-server reconnects. Options are read from config
+        // on every use so dashboard edits apply without a restart.
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var config = provider.GetRequiredService<IPluginConfigProvider>();
+            return new VoiceConnectionManager(
+                provider.GetRequiredService<IVoiceGateway>(),
+                () => new VoiceConnectionManagerOptions
+                {
+                    VoiceIdleSeconds = Math.Clamp(config.Current.VoiceIdleSeconds, 30, 86_400)
+                },
+                logger: provider.GetRequiredService<ILogger<VoiceConnectionManager>>());
+        });
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would
