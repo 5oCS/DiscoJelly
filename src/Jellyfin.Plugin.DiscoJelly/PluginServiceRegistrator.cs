@@ -4,6 +4,7 @@ using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
+using Jellyfin.Plugin.DiscoJelly.Music;
 using Jellyfin.Plugin.DiscoJelly.Music.Voice;
 using Jellyfin.Plugin.DiscoJelly.Presence;
 using Jellyfin.Plugin.DiscoJelly.Tracking;
@@ -174,6 +175,36 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 },
                 logger: provider.GetRequiredService<ILogger<VoiceConnectionManager>>());
         });
+
+        // M4 music: queue, library resolver, ffmpeg pipeline, orchestrator,
+        // and the slash-command module (#43).
+        serviceCollection.AddSingleton<QueueService>();
+        serviceCollection.AddSingleton<JellyfinMusicResolver>();
+        serviceCollection.AddSingleton<IMusicResolver>(static p => p.GetRequiredService<JellyfinMusicResolver>());
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var config = provider.GetRequiredService<IPluginConfigProvider>();
+            return new FfmpegLocator(
+                overridePath: config.Current.FfmpegOverridePath,
+                exists: null,
+                logger: provider.GetRequiredService<ILogger<FfmpegLocator>>());
+        });
+        serviceCollection.AddSingleton<IFfmpegLocator>(static p => p.GetRequiredService<FfmpegLocator>());
+        serviceCollection.AddSingleton<IFfmpegLauncher, FfmpegLauncher>();
+        serviceCollection.AddSingleton(static provider => new AudioPipeline(
+            provider.GetRequiredService<IFfmpegLocator>(),
+            provider.GetRequiredService<IFfmpegLauncher>(),
+            provider.GetRequiredService<ILogger<AudioPipeline>>()));
+        serviceCollection.AddSingleton(static provider => new MusicService(
+            provider.GetRequiredService<VoiceConnectionManager>(),
+            provider.GetRequiredService<QueueService>(),
+            provider.GetRequiredService<IMusicResolver>(),
+            provider.GetRequiredService<AudioPipeline>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<MusicService>>()));
+        serviceCollection.AddSingleton(static provider => new MusicCommands(
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<IPluginConfigProvider>()));
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would

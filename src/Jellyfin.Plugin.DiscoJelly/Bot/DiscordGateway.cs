@@ -191,11 +191,30 @@ public sealed class DiscordGateway : IDiscordGateway
         var properties = new ApplicationCommandProperties[commands.Count];
         for (var i = 0; i < commands.Count; i++)
         {
-            properties[i] = new SlashCommandBuilder
+            var builder = new SlashCommandBuilder
             {
                 Name = commands[i].Name,
                 Description = commands[i].Description
-            }.Build();
+            };
+
+            if (commands[i].Parameters is { Count: > 0 } parameters)
+            {
+                foreach (var parameter in parameters)
+                {
+                    builder = builder.AddOption(
+                        parameter.Name,
+                        parameter.Type switch
+                        {
+                            CommandParameterType.Integer => ApplicationCommandOptionType.Integer,
+                            CommandParameterType.Boolean => ApplicationCommandOptionType.Boolean,
+                            _ => ApplicationCommandOptionType.String
+                        },
+                        parameter.Description,
+                        parameter.Required);
+                }
+            }
+
+            properties[i] = builder.Build();
         }
 
         return properties;

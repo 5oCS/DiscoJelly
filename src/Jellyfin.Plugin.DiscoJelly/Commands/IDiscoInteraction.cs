@@ -23,6 +23,15 @@ public interface IDiscoInteraction
     SocketInteraction? Raw { get; }
 
     /// <summary>
+    /// Top-level slash options as sent by the Discord client, keyed by
+    /// option name. Empty when the interaction carries no options (or in
+    /// unit tests, where <see cref="Raw"/> is null — the fake populates this
+    /// directly). Values: string / long / bool per the published parameter
+    /// type.
+    /// </summary>
+    IReadOnlyDictionary<string, object?> Options { get; }
+
+    /// <summary>
     /// Responds to the interaction (first response only).
     /// </summary>
     /// <param name="content">Message body.</param>

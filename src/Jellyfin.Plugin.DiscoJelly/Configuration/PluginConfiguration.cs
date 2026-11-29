@@ -177,6 +177,12 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     public int VoiceIdleSeconds { get; set; } = 300;
 
     /// <summary>
+    /// Start playback when tracks arrive while the bot is idle and a voice
+    /// channel was supplied (JMusic behavior; M4.5/#43).
+    /// </summary>
+    public bool MusicAutoPlay { get; set; } = true;
+
+    /// <summary>
     /// Explicit ffmpeg binary path (M4.3/#41). Empty = auto-detect:
     /// Jellyfin's bundled /usr/lib/jellyfin-ffmpeg/ffmpeg, distro locations,
     /// then PATH.

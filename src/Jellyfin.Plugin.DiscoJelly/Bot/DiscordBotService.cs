@@ -27,6 +27,7 @@ public sealed class DiscordBotService : BackgroundService
     private readonly IPluginConfigProvider _config;
     private readonly CommandRegistry _commands;
     private readonly SsoCommands? _ssoCommands;
+    private readonly MusicCommands? _musicCommands;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly Random _random;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -48,14 +49,16 @@ public sealed class DiscordBotService : BackgroundService
     /// <param name="commands">Command registry.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="ssoCommands">SSO command registrar (M2); optional so M1 tests construct unchanged.</param>
+    /// <param name="musicCommands">Music command registrar (M4); optional likewise.</param>
     public DiscordBotService(
         ISecretStore secrets,
         IDiscordGateway gateway,
         IPluginConfigProvider config,
         CommandRegistry commands,
         ILogger<DiscordBotService> logger,
-        SsoCommands? ssoCommands = null)
-        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands)
+        SsoCommands? ssoCommands = null,
+        MusicCommands? musicCommands = null)
+        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands)
     {
     }
 
@@ -71,9 +74,11 @@ public sealed class DiscordBotService : BackgroundService
         ILogger<DiscordBotService> logger,
         Random random,
         Func<TimeSpan, CancellationToken, Task> delay,
-        SsoCommands? ssoCommands = null)
+        SsoCommands? ssoCommands = null,
+        MusicCommands? musicCommands = null)
     {
         _ssoCommands = ssoCommands;
+        _musicCommands = musicCommands;
         _secrets = secrets;
         _gateway = gateway;
         _config = config;
@@ -130,6 +135,7 @@ public sealed class DiscordBotService : BackgroundService
         {
             new PlaceholderCommands().RegisterAll(_commands);
             _ssoCommands?.Register(_commands);
+            _musicCommands?.Register(_commands);
         }
 
         var attempt = 0;

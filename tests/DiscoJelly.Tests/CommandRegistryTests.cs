@@ -188,16 +188,12 @@ public sealed class CommandRegistryTests
         var (registry, _, _) = Make(c => c.Config.CommandScope = CommandScope.Global);
         new PlaceholderCommands().RegisterAll(registry);
 
-        Assert.Equal(6, registry.Count);
+        Assert.Equal(5, registry.Count); // discojelly-music placeholder replaced by real M4 commands
 
         var ping = new FakeInteraction { CommandName = "discojelly-ping" };
         await registry.DispatchAsync(ping);
         Assert.Contains("Pong", ping.Responses[0].Content, StringComparison.Ordinal);
 
-        var music = new FakeInteraction { CommandName = "discojelly-music" };
-        await registry.DispatchAsync(music);
-        Assert.Contains("lands in M4", music.Responses[0].Content, StringComparison.Ordinal);
-        Assert.True(music.Responses[0].Ephemeral);
 
         var presence = new FakeInteraction { CommandName = "discojelly-presence" };
         await registry.DispatchAsync(presence);

@@ -57,6 +57,9 @@ internal sealed class FakeInteraction : IDiscoInteraction
 
     public SocketInteraction? Raw => null;
 
+    public IReadOnlyDictionary<string, object?> Options { get; init; } =
+        new Dictionary<string, object?>();
+
     public List<(string Content, bool Ephemeral)> Responses { get; } = new();
 
     public Task RespondAsync(string content, bool ephemeral)

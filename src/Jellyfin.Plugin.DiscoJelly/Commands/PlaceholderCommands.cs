@@ -21,11 +21,6 @@ public sealed class PlaceholderCommands
             interaction => interaction.RespondAsync("🏓 Pong! DiscoJelly is online.", ephemeral: true)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-music",
-            "Play Jellyfin music in Discord voice",
-            Placeholder("Music playback", "M4")));
-
-        registry.Register(new CommandDefinition(
             "discojelly-presence",
             "Show what you are watching on Discord",
             Placeholder("Rich Presence", "M3")));
