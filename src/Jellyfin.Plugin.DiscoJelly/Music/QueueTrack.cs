@@ -19,8 +19,40 @@ public enum TrackEndReason
     Failed,
 
     /// <summary>The connection was lost under us (voice drop).</summary>
-    Disconnected
+    Disconnected,
+
+    /// <summary>Internal: volume change replayed the current track — never
+    /// recorded as an end, never persisted.</summary>
+    Restart
 }
+
+/// <summary>Now-playing view for status/embeds (M4.6/#44).</summary>
+/// <param name="Track">Current track.</param>
+/// <param name="Elapsed">Time since this track started (null when unknown).</param>
+/// <param name="Paused">Whether playback is paused.</param>
+/// <param name="VolumePercent">Effective volume (0-100).</param>
+public sealed record NowPlayingInfo(
+    QueueTrack Track,
+    TimeSpan? Elapsed,
+    bool Paused,
+    int VolumePercent);
+
+/// <summary>Aggregate music state for /bot-status.</summary>
+/// <param name="Playing">Playback loop alive.</param>
+/// <param name="VoiceConnected">Voice connection present.</param>
+/// <param name="Paused">Paused.</param>
+/// <param name="QueueDepth">Upcoming tracks.</param>
+/// <param name="VolumePercent">Effective volume.</param>
+/// <param name="Listeners">Users in the bot's voice channel.</param>
+/// <param name="CurrentTitle">Playing title (null when idle).</param>
+public sealed record MusicStatus(
+    bool Playing,
+    bool VoiceConnected,
+    bool Paused,
+    int QueueDepth,
+    int VolumePercent,
+    int Listeners,
+    string? CurrentTitle);
 
 /// <summary>One queued (or playing) track — metadata only; resolution back
 /// to a playable Jellyfin item happens at play time by <c>ItemId</c>.</summary>

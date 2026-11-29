@@ -1,3 +1,5 @@
+using Discord;
+
 using Discord.WebSocket;
 
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
@@ -38,4 +40,17 @@ public interface IDiscoInteraction
     /// <param name="ephemeral">Whether only the invoker sees it.</param>
     /// <returns>Task.</returns>
     Task RespondAsync(string content, bool ephemeral);
+
+    /// <summary>
+    /// Responds with an embed alongside the text (M4.6/#44). Default
+    /// implementation drops the embed (text-only fallback), so simple
+    /// surfaces keep working; <see cref="DiscoInteraction"/> renders the
+    /// real embed.
+    /// </summary>
+    /// <param name="content">Message body.</param>
+    /// <param name="embed">Embed payload.</param>
+    /// <param name="ephemeral">Whether only the invoker sees it.</param>
+    /// <returns>Task.</returns>
+    Task RespondAsync(string content, Discord.Embed embed, bool ephemeral)
+        => RespondAsync(content, ephemeral);
 }

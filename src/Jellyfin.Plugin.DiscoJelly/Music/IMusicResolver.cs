@@ -25,6 +25,18 @@ public interface IMusicResolver
     /// <returns>Matching tracks (metadata only).</returns>
     Task<IReadOnlyList<QueueTrack>> SearchAsync(string query, int limit, CancellationToken ct);
 
+    /// <summary>Pick a random audio item from the library (/random).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Random track, or null when the library has no audio.</returns>
+    Task<QueueTrack?> RandomAsync(CancellationToken ct);
+
+    /// <summary>The linked user's favorites (/playliked).</summary>
+    /// <param name="jellyfinUserId">Jellyfin user id (from the SSO link).</param>
+    /// <param name="limit">Max results.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Liked audio tracks (empty when none / user missing).</returns>
+    Task<IReadOnlyList<QueueTrack>> LikedAsync(Guid jellyfinUserId, int limit, CancellationToken ct);
+
     /// <summary>Resolve an item id to a playable file.</summary>
     /// <param name="itemId">Jellyfin item id (GUID string).</param>
     /// <param name="ct">Cancellation.</param>
@@ -67,6 +79,65 @@ public sealed class JellyfinMusicResolver : IMusicResolver
         foreach (var item in result.Items)
         {
             tracks.Add(ToTrack(item, requestedBy: string.Empty));
+        }
+
+        return Task.FromResult<IReadOnlyList<QueueTrack>>(tracks);
+    }
+
+    /// <inheritdoc />
+    public Task<QueueTrack?> RandomAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var total = _library.GetItemsResult(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Audio },
+            MediaTypes = new[] { MediaType.Audio },
+            Recursive = true,
+            EnableTotalRecordCount = true
+        }).TotalRecordCount;
+
+        if (total <= 0)
+        {
+            return Task.FromResult<QueueTrack?>(null);
+        }
+
+        var page = _library.GetItemsResult(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Audio },
+            MediaTypes = new[] { MediaType.Audio },
+            Recursive = true,
+            StartIndex = Random.Shared.Next(total),
+            Limit = 1
+        });
+
+        return Task.FromResult<QueueTrack?>(
+            page.Items.Count > 0 ? ToTrack(page.Items[0], string.Empty) : null);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<QueueTrack>> LikedAsync(Guid jellyfinUserId, int limit, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var result = _library.GetItemsResult(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Audio },
+            MediaTypes = new[] { MediaType.Audio },
+            Recursive = true,
+            IsFavorite = true,
+            User = new Jellyfin.Database.Implementations.Entities.User(
+                string.Empty, "discojelly", string.Empty)
+                {
+                    Id = jellyfinUserId
+                },
+            Limit = Math.Clamp(limit, 1, 25)
+        });
+
+        var tracks = new List<QueueTrack>(result.Items.Count);
+        foreach (var item in result.Items)
+        {
+            tracks.Add(ToTrack(item, string.Empty));
         }
 
         return Task.FromResult<IReadOnlyList<QueueTrack>>(tracks);

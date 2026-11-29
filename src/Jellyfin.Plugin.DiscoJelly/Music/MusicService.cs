@@ -36,6 +36,7 @@ public sealed class MusicService : IAsyncDisposable
     private readonly ILogger<MusicService> _log;
 
     private readonly ConcurrentDictionary<ulong, GuildPlayback> _playing = new();
+    private readonly ConcurrentDictionary<ulong, int> _volumes = new();
 
     /// <summary>Initializes a new instance of the <see cref="MusicService"/> class.</summary>
     /// <param name="voice">Voice connection manager.</param>
@@ -50,15 +51,19 @@ public sealed class MusicService : IAsyncDisposable
         IMusicResolver resolver,
         AudioPipeline pipeline,
         IPluginConfigProvider config,
-        ILogger<MusicService>? logger = null)
+        ILogger<MusicService>? logger = null,
+        IVoiceGateway? gateway = null)
     {
         _voice = voice;
         _queue = queue;
         _resolver = resolver;
         _pipeline = pipeline;
         _config = config;
+        _gateway = gateway;
         _log = logger ?? NullLogger<MusicService>.Instance;
     }
+
+    private readonly IVoiceGateway? _gateway;
 
     /// <summary>Queue service (commands display against it).</summary>
     public QueueService Queue => _queue;
@@ -207,6 +212,160 @@ public sealed class MusicService : IAsyncDisposable
     public Task<PlayableItem?> ResolveAsync(QueueTrack track, CancellationToken ct)
         => _resolver.ResolveAsync(track.ItemId, ct);
 
+    /// <summary>Join (or move to) the invoker's channel without touching
+    /// the queue — /summon. Moves an active playback loop's target channel
+    /// too (the loop's PCM stream survives Discord voice moves).</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <param name="channelId">Voice channel.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>True when connected (or moved).</returns>
+    public async Task<bool> SummonAsync(ulong guildId, ulong channelId, CancellationToken ct)
+    {
+        if (channelId == 0)
+        {
+            return false;
+        }
+
+        if (_playing.TryGetValue(guildId, out var pb))
+        {
+            pb.VoiceChannelId = channelId;
+        }
+
+        await _voice.JoinAsync(guildId, channelId, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Leave the voice channel (/disconnect); optionally wipe the
+    /// upcoming queue. Running playback is stopped first.</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <param name="clearQueue">Also clear the upcoming queue.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>True when there was something to disconnect.</returns>
+    public async Task<bool> DisconnectAsync(ulong guildId, bool clearQueue, CancellationToken ct)
+    {
+        var hadConnection = _voice.IsConnected(guildId);
+        var wasPlaying = Stop(guildId);
+        if (!wasPlaying)
+        {
+            await _voice.LeaveAsync(guildId, ct).ConfigureAwait(false);
+        }
+
+        if (clearQueue)
+        {
+            _queue.Clear(guildId);
+            _queue.RecordEnd(guildId, TrackEndReason.Stopped);
+        }
+
+        return wasPlaying || hadConnection;
+    }
+
+    /// <summary>Current per-guild volume (config default until first set).</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <returns>0-100.</returns>
+    public int Volume(ulong guildId)
+        => _volumes.GetOrAdd(guildId, _ => Math.Clamp(_config.Current.MusicDefaultVolume, 0, 100));
+
+    /// <summary>Set volume; returns true when the current transcode was
+    /// restarted to apply it immediately (loop replays the same track).</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <param name="percent">0-100.</param>
+    /// <returns>True when a restart was triggered.</returns>
+    public bool SetVolume(ulong guildId, int percent)
+    {
+        _volumes[guildId] = Math.Clamp(percent, 0, 100);
+        if (_playing.TryGetValue(guildId, out var pb))
+        {
+            pb.RestartForVolume = true;
+            try
+            {
+                pb.TrackCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // track already finished — new volume applies next track
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Now-playing view for commands/status.</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <returns>Info or null when idle.</returns>
+    public NowPlayingInfo? NowPlaying(ulong guildId)
+    {
+        var track = _queue.Current(guildId);
+        if (track is null)
+        {
+            return null;
+        }
+
+        _playing.TryGetValue(guildId, out var pb);
+        var paused = pb?.Controls.IsPaused == true;
+        var elapsed = pb?.StartedAt is { } started
+            ? DateTimeOffset.UtcNow - started
+            : (TimeSpan?)null;
+        return new NowPlayingInfo(track, elapsed, paused, Volume(guildId));
+    }
+
+    /// <summary>Aggregate state for /bot-status.</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <returns>Status snapshot.</returns>
+    public MusicStatus Snapshot(ulong guildId)
+    {
+        var info = NowPlaying(guildId);
+        return new MusicStatus(
+            Playing: info is not null && _playing.ContainsKey(guildId),
+            VoiceConnected: _voice.IsConnected(guildId),
+            Paused: info?.Paused == true,
+            QueueDepth: _queue.Count(guildId),
+            VolumePercent: Volume(guildId),
+            Listeners: _gateway?.GetListenerCount(guildId) ?? 0,
+            CurrentTitle: info?.Track.Title);
+    }
+
+    /// <summary>Enqueue a random library item (/random).</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <param name="voiceChannelId">Invoker voice channel.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Result.</returns>
+    public async Task<MusicEnqueueResult> EnqueueRandomAsync(
+        ulong guildId,
+        ulong voiceChannelId,
+        CancellationToken ct)
+    {
+        var track = await _resolver.RandomAsync(ct).ConfigureAwait(false);
+        if (track is null)
+        {
+            return new MusicEnqueueResult(0, 0, false, null, _queue.Current(guildId));
+        }
+
+        return await EnqueueAsync(guildId, voiceChannelId, new[] { track }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Enqueue the linked user's favorites (/playliked).</summary>
+    /// <param name="guildId">Guild.</param>
+    /// <param name="voiceChannelId">Invoker voice channel.</param>
+    /// <param name="jellyfinUserId">Linked Jellyfin user.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Result.</returns>
+    public async Task<MusicEnqueueResult> EnqueueLikedAsync(
+        ulong guildId,
+        ulong voiceChannelId,
+        Guid jellyfinUserId,
+        CancellationToken ct)
+    {
+        var liked = await _resolver.LikedAsync(jellyfinUserId, 10, ct).ConfigureAwait(false);
+        if (liked.Count == 0)
+        {
+            return new MusicEnqueueResult(0, 0, false, null, _queue.Current(guildId));
+        }
+
+        return await EnqueueAsync(guildId, voiceChannelId, liked, ct).ConfigureAwait(false);
+    }
+
     private void StartLoop(ulong guildId, ulong voiceChannelId)
     {
         var pb = new GuildPlayback { VoiceChannelId = voiceChannelId };
@@ -240,9 +399,16 @@ public sealed class MusicService : IAsyncDisposable
                 }
 
                 pb.SkipRequested = false;
+                pb.StartedAt = DateTimeOffset.UtcNow;
                 pb.TrackCts = CancellationTokenSource.CreateLinkedTokenSource(pb.Cts.Token);
                 var reason = await RunTrackAsync(guildId, pb, endpoint, pcm, track, pb.TrackCts.Token)
                     .ConfigureAwait(false);
+
+                if (reason == TrackEndReason.Restart)
+                {
+                    pb.RestartForVolume = false;
+                    continue; // same track replays with the new volume
+                }
 
                 _queue.RecordEnd(guildId, reason);
                 if (reason == TrackEndReason.Stopped)
@@ -319,7 +485,7 @@ public sealed class MusicService : IAsyncDisposable
                 new AudioPipelineRequest
                 {
                     InputPath = item.Path,
-                    VolumePercent = Math.Clamp(_config.Current.MusicDefaultVolume, 0, 100),
+                    VolumePercent = Volume(guildId),
                     OnAudioBytes = _ => _voice.Touch(guildId)
                 },
                 pcm,
@@ -329,6 +495,11 @@ public sealed class MusicService : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
+            if (pb.RestartForVolume)
+            {
+                return TrackEndReason.Restart;
+            }
+
             if (pb.StopRequested)
             {
                 return TrackEndReason.Stopped;
@@ -385,5 +556,7 @@ public sealed class MusicService : IAsyncDisposable
         public ulong VoiceChannelId;
         public volatile bool StopRequested;
         public volatile bool SkipRequested;
+        public volatile bool RestartForVolume;
+        public DateTimeOffset? StartedAt;
     }
 }

@@ -201,10 +201,30 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<IMusicResolver>(),
             provider.GetRequiredService<AudioPipeline>(),
             provider.GetRequiredService<IPluginConfigProvider>(),
-            provider.GetRequiredService<ILogger<MusicService>>()));
+            provider.GetRequiredService<ILogger<MusicService>>(),
+            provider.GetRequiredService<IVoiceGateway>()));
         serviceCollection.AddSingleton(static provider => new MusicCommands(
             provider.GetRequiredService<MusicService>(),
             provider.GetRequiredService<IPluginConfigProvider>()));
+
+        // M4.6 utility surface (#44): playlists (JSON, M5 SQLite swap point),
+        // idle auto-leave ticker, utility commands.
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var paths = provider.GetRequiredService<MediaBrowser.Common.Configuration.IApplicationPaths>();
+            var dir = Path.Combine(paths.DataPath, "DiscoJelly");
+            return new PlaylistStore(
+                Path.Combine(dir, "playlists.json"),
+                provider.GetRequiredService<ILogger<PlaylistStore>>());
+        });
+        serviceCollection.AddSingleton(static provider => new MusicUtilityCommands(
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<PlaylistStore>(),
+            provider.GetRequiredService<ILinkStore>(),
+            provider.GetRequiredService<IDiscordGateway>(),
+            provider.GetRequiredService<IFfmpegLocator>(),
+            provider.GetRequiredService<CommandRegistry>()));
+        serviceCollection.AddHostedService<VoiceIdleTicker>();
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would

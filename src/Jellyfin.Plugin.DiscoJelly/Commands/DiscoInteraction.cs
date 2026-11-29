@@ -50,4 +50,8 @@ internal sealed class DiscoInteraction : IDiscoInteraction
     /// <inheritdoc />
     public Task RespondAsync(string content, bool ephemeral) =>
         _interaction.RespondAsync(content, ephemeral: ephemeral);
+
+    /// <inheritdoc />
+    public Task RespondAsync(string content, Discord.Embed embed, bool ephemeral) =>
+        _interaction.RespondAsync(content, embed: embed, ephemeral: ephemeral);
 }

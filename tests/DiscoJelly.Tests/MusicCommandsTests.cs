@@ -396,6 +396,12 @@ public sealed class MusicCommandsTests
         public Task<IReadOnlyList<QueueTrack>> SearchAsync(string query, int limit, CancellationToken ct)
             => Task.FromResult<IReadOnlyList<QueueTrack>>(_hits(query).Take(limit).ToArray());
 
+        public Task<QueueTrack?> RandomAsync(CancellationToken ct)
+            => Task.FromResult<QueueTrack?>(Tracks("rnd")[0]);
+
+        public Task<IReadOnlyList<QueueTrack>> LikedAsync(Guid jellyfinUserId, int limit, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<QueueTrack>>(Tracks("fav1", "fav2"));
+
         public Task<PlayableItem?> ResolveAsync(string itemId, CancellationToken ct)
             => Task.FromResult<PlayableItem?>(new PlayableItem($"/fake/{itemId}.flac", null));
     }

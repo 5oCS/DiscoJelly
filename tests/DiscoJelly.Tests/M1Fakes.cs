@@ -67,6 +67,15 @@ internal sealed class FakeInteraction : IDiscoInteraction
         Responses.Add((content, ephemeral));
         return Task.CompletedTask;
     }
+
+    public Discord.Embed? LastEmbed { get; private set; }
+
+    public Task RespondAsync(string content, Discord.Embed embed, bool ephemeral)
+    {
+        LastEmbed = embed;
+        Responses.Add((content, ephemeral));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>
