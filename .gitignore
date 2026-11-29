@@ -22,3 +22,5 @@ Thumbs.db
 # Python tooling (scripts/)
 __pycache__/
 *.pyc
+tools/spike/**/publish-*/
+tools/spike/**/native/
