@@ -177,6 +177,13 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     public int VoiceIdleSeconds { get; set; } = 300;
 
     /// <summary>
+    /// Explicit ffmpeg binary path (M4.3/#41). Empty = auto-detect:
+    /// Jellyfin's bundled /usr/lib/jellyfin-ffmpeg/ffmpeg, distro locations,
+    /// then PATH.
+    /// </summary>
+    public string FfmpegOverridePath { get; set; } = string.Empty;
+
+    /// <summary>
     /// Role name allowed to control music beyond the allowlist gate
     /// (empty = any allowlisted member may control; M4.5/#43).
     /// </summary>
