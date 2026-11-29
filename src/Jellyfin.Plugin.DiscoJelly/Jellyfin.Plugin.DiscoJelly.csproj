@@ -21,8 +21,10 @@
   <ItemGroup>
     <None Remove="Web/configPage.html" />
     <None Remove="Web/config.js" />
+    <None Remove="Web/presenceLinkPage.html" />
     <EmbeddedResource Include="Web/configPage.html" />
     <EmbeddedResource Include="Web/config.js" />
+    <EmbeddedResource Include="Web/presenceLinkPage.html" />
     <None Update="meta.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

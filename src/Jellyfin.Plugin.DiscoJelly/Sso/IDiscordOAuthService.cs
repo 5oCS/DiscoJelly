@@ -52,6 +52,32 @@ public interface IDiscordOAuthService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Refreshes a presence grant (<c>POST /oauth2/token</c> with
+    /// <c>grant_type=refresh_token</c>, M3.7/#37). Discord rotates the
+    /// refresh token on every refresh. Throws
+    /// <see cref="DiscordOAuthException"/> — callers treat
+    /// <c>invalid_grant</c> (status 400) as a dead link.
+    /// </summary>
+    /// <param name="refreshToken">The stored refresh token.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The new token pair.</returns>
+    Task<DiscordTokenResponse> RefreshTokenAsync(
+        string refreshToken,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Best-effort revocation of a token (<c>POST /oauth2/token/revoke</c>).
+    /// Returns true when Discord accepted the revocation; false on any
+    /// failure — callers never treat this as fatal.
+    /// </summary>
+    /// <param name="token">Token to revoke.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Whether the revocation was accepted.</returns>
+    Task<bool> RevokeAsync(
+        string token,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Cheap liveness probe of the bot token (<c>GET /users/@me</c> with
     /// the Bot authorization scheme) for the admin health endpoint.
     /// Returns <c>null</c> on success or an error description.

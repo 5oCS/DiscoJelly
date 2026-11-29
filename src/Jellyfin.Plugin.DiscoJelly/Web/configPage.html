@@ -251,14 +251,132 @@
             <!-- ===================== Presence (M3) ===================== -->
             <details class="verticalSection">
                 <summary class="sectionTitle" style="cursor: pointer;">Rich Presence <span class="secondaryText">— M3</span></summary>
+
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label">
                         <input id="PresenceEnabled" name="PresenceEnabled" type="checkbox" is="emby-checkbox" />
                         <span>Enable Discord Rich Presence</span>
                     </label>
                     <div class="fieldDescription">
-                        Shows what each linked user is watching or listening to on their Discord profile.
-                        Per-user privacy controls and artwork settings arrive with M3.
+                        Shows what each <em>linked</em> user is watching or listening to on their
+                        Discord profile. Users opt in themselves through the presence link page;
+                        unlinked accounts never publish anything.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresencePublicUrl">Public server URL</label>
+                    <input id="PresencePublicUrl" name="PresencePublicUrl" type="text" is="emby-input"
+                           placeholder="https://jellyfin.example.org" />
+                    <div class="fieldDescription">
+                        Absolute, non-loopback URL Discord can reach to fetch artwork
+                        (<code>/Items/{id}/Images/Primary</code>). Loopback/localhost values are
+                        rejected at save time.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresenceRedirectUri">Presence redirect URI (register with Discord)</label>
+                    <div style="display: flex; gap: 0.6em;">
+                        <input id="PresenceRedirectUri" type="text" is="emby-input" readonly="readonly"
+                               style="flex: 1;" />
+                        <button is="emby-button" type="button" id="PresenceRedirectCopy" class="raised emby-button">
+                            <span>Copy</span>
+                        </button>
+                    </div>
+                    <div class="fieldDescription">
+                        Add this URI to the Discord application's OAuth2 redirects alongside the SSO
+                        callback. The link flow uses the <code>openid sdk.social_layer_presence</code> scope.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresenceFallbackImage">Fallback image URL</label>
+                    <input id="PresenceFallbackImage" name="PresenceFallbackImage" type="text" is="emby-input"
+                           placeholder="https://cdn.example.org/jellyfin-art.png" />
+                    <div class="fieldDescription">
+                        Shown when an item has no poster or no public URL is configured.
+                        Leave empty to publish without artwork.
+                    </div>
+                </div>
+
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="PresenceKindMovie" type="checkbox" is="emby-checkbox" />
+                        <span>Movies</span>
+                    </label>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="PresenceKindEpisode" type="checkbox" is="emby-checkbox" />
+                        <span>Episodes</span>
+                    </label>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="PresenceKindSong" type="checkbox" is="emby-checkbox" />
+                        <span>Songs (audio)</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Only the checked media kinds publish. Anything unrecognized is
+                        deny-by-default.
+                    </div>
+                </div>
+
+                <div class="selectContainer">
+                    <label class="selectLabel" for="HideWhilePaused">While paused</label>
+                    <select id="HideWhilePaused" name="HideWhilePaused" style="width: 100%;">
+                        <option value="1">Hide presence (clear until playback resumes)</option>
+                        <option value="0">Show &ldquo;(paused)&rdquo; on the activity</option>
+                    </select>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresenceClearDelaySeconds">Clear delay after stop (seconds)</label>
+                    <input id="PresenceClearDelaySeconds" name="PresenceClearDelaySeconds" type="number"
+                           min="0" max="3600" is="emby-input" />
+                    <div class="fieldDescription">
+                        How long the activity stays visible after playback stops (0&ndash;3600).
+                        Unlinking always clears immediately, regardless of this value.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresencePrivateTags">Private tags</label>
+                    <input id="PresencePrivateTags" name="PresencePrivateTags" type="text" is="emby-input"
+                           placeholder="hidden, internal" />
+                    <div class="fieldDescription">
+                        Comma-separated item tags that must never appear in presence
+                        (in addition to hidden/private library items).
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PresenceOptOutUserIds">Opted-out users</label>
+                    <textarea id="PresenceOptOutUserIds" name="PresenceOptOutUserIds" rows="3"
+                              style="width: 100%;"
+                              placeholder="one Jellyfin user id (guid) per line"></textarea>
+                    <div class="fieldDescription">
+                        These users never publish presence even when linked. Users can also
+                        unlink themselves from the presence link page.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <div class="fieldDescription" id="PresenceStatusLine" style="margin-bottom: 0.5em;">
+                        Loading presence status&hellip;
+                    </div>
+                    <div style="display: flex; gap: 0.6em; flex-wrap: wrap;">
+                        <button is="emby-button" type="button" id="PresenceStatusRefresh" class="raised emby-button">
+                            <span>Refresh Status</span>
+                        </button>
+                        <button is="emby-button" type="button" id="PresenceOpenLinkPage" class="raised emby-button">
+                            <span>Open Link Page</span>
+                        </button>
+                    </div>
+                    <div class="fieldDescription">
+                        The link page is what users open to connect their own Discord account
+                        (<code>/web/ConfigurationPage?name=DiscoJellyPresenceLink</code>).
                     </div>
                 </div>
             </details>

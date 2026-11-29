@@ -89,6 +89,25 @@ export default function (view) {
             config.RoleSyncIntervalMinutes || 15;
         view.querySelector('#SsoClientSecretConfigured').checked =
             !!config.SsoClientSecretConfigured;
+
+        // --- M3 Presence (issue #38) ---
+        view.querySelector('#PresencePublicUrl').value = config.PresencePublicUrl || '';
+        view.querySelector('#PresenceFallbackImage').value = config.PresenceFallbackImage || '';
+        view.querySelector('#PresenceRedirectUri').value = config.PresenceRedirectUri || '';
+        view.querySelector('#HideWhilePaused').value =
+            config.HideWhilePaused === false ? '0' : '1';
+        const delay = config.PresenceClearDelaySeconds;
+        view.querySelector('#PresenceClearDelaySeconds').value =
+            (typeof delay === 'number' && delay >= 0 && delay <= 3600) ? delay : 30;
+        view.querySelector('#PresencePrivateTags').value =
+            (config.PresencePrivateTags || []).join(', ');
+        const kinds = Array.isArray(config.PresenceKinds)
+            ? config.PresenceKinds : ['Movie', 'Episode', 'Song'];
+        view.querySelector('#PresenceKindMovie').checked = kinds.indexOf('Movie') >= 0;
+        view.querySelector('#PresenceKindEpisode').checked = kinds.indexOf('Episode') >= 0;
+        view.querySelector('#PresenceKindSong').checked = kinds.indexOf('Song') >= 0;
+        view.querySelector('#PresenceOptOutUserIds').value =
+            (config.PresenceOptOutUserIds || []).join('\n');
     }
 
     function renderRoleLibraryMap(map) {
@@ -128,6 +147,27 @@ export default function (view) {
             .filter(function (line) { return line.length > 0; });
     }
 
+    // Mirror of PluginConfiguration.Validate for the public URL gate: the
+    // server rejects loopback values too, but the page must fail fast with a
+    // readable message instead of a generic save error.
+    function isValidPublicHttpUrl(value) {
+        let url;
+        try {
+            url = new URL(value);
+        } catch (e) {
+            return false;
+        }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+            return false;
+        }
+        const host = url.hostname.toLowerCase();
+        return host !== 'localhost' &&
+            host !== '127.0.0.1' &&
+            host !== '::1' &&
+            host !== '[::1]' &&
+            host !== '0.0.0.0';
+    }
+
     function collectConfig(config) {
         config.ApplicationId = view.querySelector('#ApplicationId').value.trim();
         config.GuildAllowlist = parseAllowlist(view.querySelector('#GuildAllowlist').value);
@@ -150,6 +190,45 @@ export default function (view) {
         config.RevokeOnRoleLoss = view.querySelector('#RevokeOnRoleLoss').checked;
         const interval = parseInt(view.querySelector('#RoleSyncIntervalMinutes').value, 10);
         config.RoleSyncIntervalMinutes = (isNaN(interval) || interval < 1) ? 15 : interval;
+
+        // --- M3 Presence (issue #38) ---
+        const publicUrl = view.querySelector('#PresencePublicUrl').value.trim();
+        if (publicUrl && !isValidPublicHttpUrl(publicUrl)) {
+            throw new Error(
+                'Public server URL must be an absolute non-loopback http(s) address — ' +
+                'Discord cannot fetch artwork from localhost.');
+        }
+        const presenceRedirect = view.querySelector('#PresenceRedirectUri').value.trim();
+        if (presenceRedirect && !isValidPublicHttpUrl(presenceRedirect)) {
+            throw new Error('Presence redirect URI must be an absolute non-loopback http(s) URL.');
+        }
+        const fallbackImage = view.querySelector('#PresenceFallbackImage').value.trim();
+        if (fallbackImage && !isValidPublicHttpUrl(fallbackImage)) {
+            throw new Error('Fallback image must be an absolute http(s) URL.');
+        }
+        config.PresencePublicUrl = publicUrl;
+        config.PresenceRedirectUri = presenceRedirect;
+        config.PresenceFallbackImage = fallbackImage;
+        config.HideWhilePaused = view.querySelector('#HideWhilePaused').value === '1';
+        const clearDelay = parseInt(
+            view.querySelector('#PresenceClearDelaySeconds').value, 10);
+        config.PresenceClearDelaySeconds =
+            (isNaN(clearDelay) || clearDelay < 0 || clearDelay > 3600) ? 30 : clearDelay;
+        const presenceKinds = [];
+        if (view.querySelector('#PresenceKindMovie').checked) { presenceKinds.push('Movie'); }
+        if (view.querySelector('#PresenceKindEpisode').checked) { presenceKinds.push('Episode'); }
+        if (view.querySelector('#PresenceKindSong').checked) { presenceKinds.push('Song'); }
+        config.PresenceKinds = presenceKinds;
+        config.PresencePrivateTags = String(
+            view.querySelector('#PresencePrivateTags').value || '')
+            .split(/[\s,]+/)
+            .map(function (t) { return t.trim(); })
+            .filter(function (t) { return t.length > 0; });
+        config.PresenceOptOutUserIds = parseAllowlist(
+            view.querySelector('#PresenceOptOutUserIds').value)
+            .filter(function (id) {
+                return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+            });
 
         // BotTokenConfigured / SsoClientSecretConfigured are owned by the
         // SecretStore — never written from this page.
@@ -402,6 +481,63 @@ export default function (view) {
     }
 
     // ------------------------------------------------------------------
+    // Presence status + controls (M3, issue #38)
+    // ------------------------------------------------------------------
+    function loadPresenceStatus() {
+        const line = view.querySelector('#PresenceStatusLine');
+        ssoApi('DiscoJelly/api/presence/Status').then(function (status) {
+            const parts = [];
+            parts.push(status.Enabled ? 'presence enabled' : 'presence disabled');
+            parts.push(status.Linked
+                ? 'linked' + (status.DiscordTag ? ' as ' + status.DiscordTag : '')
+                : 'not linked');
+            parts.push(status.HeadlessAvailable
+                ? 'headless endpoint: GO'
+                : 'headless endpoint: unavailable');
+            parts.push(status.PublicUrlValid
+                ? '✓ public URL'
+                : '✗ public URL missing/invalid');
+            parts.push(status.RedirectConfigured
+                ? '✓ redirect configured'
+                : '✗ redirect missing');
+            parts.push(status.HasSecret ? '✓ client secret' : '✗ client secret');
+            line.textContent = parts.join(' · ');
+            const ok = status.Enabled && status.PublicUrlValid &&
+                status.RedirectConfigured && status.HasSecret;
+            line.style.color = ok ? '#2e7d32' : '#c62828';
+
+            // Admin-only extras: linked user count.
+            ssoApi('DiscoJelly/api/presence/Links').then(function (count) {
+                line.textContent += ' · ' + count.Count + ' linked user(s)';
+            }).catch(function () {
+                // Non-admin caller — count is intentionally hidden.
+            });
+        }).catch(function (err) {
+            line.textContent = 'Presence status unavailable (' + err.message + ')';
+            line.style.color = '#c62828';
+        });
+    }
+
+    function onCopyPresenceRedirect() {
+        const input = view.querySelector('#PresenceRedirectUri');
+        input.select();
+        input.setSelectionRange(0, 99999);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(input.value).catch(function () {
+                document.execCommand('copy');
+            });
+        } else {
+            document.execCommand('copy');
+        }
+        view.querySelector('#PresenceStatusLine').textContent = 'Redirect URI copied.';
+    }
+
+    function onOpenPresenceLinkPage() {
+        window.open(ApiClient.getUrl(
+            'web/ConfigurationPage?name=DiscoJellyPresenceLink'), '_blank');
+    }
+
+    // ------------------------------------------------------------------
     // Wiring
     // ------------------------------------------------------------------
     view.addEventListener('viewshow', function () {
@@ -416,6 +552,7 @@ export default function (view) {
         loadStatus();
         loadTokenFlag();
         loadSsoStatus();
+        loadPresenceStatus();
     });
 
     view.querySelector('#DiscoJellyConfigForm').addEventListener('submit', function (e) {
@@ -429,7 +566,10 @@ export default function (view) {
         }).catch(function (err) {
             Dashboard.hideLoadingMsg();
             console.error('[DiscoJelly] failed to save configuration', err);
-            Dashboard.processPluginConfigurationUpdateResult({ success: false });
+            Dashboard.processPluginConfigurationUpdateResult({
+                success: false,
+                errorMessage: err && err.message ? err.message : undefined
+            });
         });
         return false;
     });
@@ -443,4 +583,7 @@ export default function (view) {
     view.querySelector('#SsoRedirectCopy').addEventListener('click', onCopyRedirect);
     view.querySelector('#SsoHealthCheck').addEventListener('click', onSsoHealth);
     view.querySelector('#SsoLinkSubmit').addEventListener('click', onSsoLink);
+    view.querySelector('#PresenceStatusRefresh').addEventListener('click', loadPresenceStatus);
+    view.querySelector('#PresenceRedirectCopy').addEventListener('click', onCopyPresenceRedirect);
+    view.querySelector('#PresenceOpenLinkPage').addEventListener('click', onOpenPresenceLinkPage);
 }

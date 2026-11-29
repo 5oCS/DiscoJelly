@@ -4,6 +4,8 @@ using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
+using Jellyfin.Plugin.DiscoJelly.Presence;
+using Jellyfin.Plugin.DiscoJelly.Tracking;
 using Jellyfin.Plugin.DiscoJelly.Security;
 using Jellyfin.Plugin.DiscoJelly.Sso;
 using MediaBrowser.Controller;
@@ -108,6 +110,45 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Periodic role reconciliation (M2.6, issue #28, trigger 2).
         serviceCollection.AddHostedService<RoleSyncBackgroundService>();
+
+        // --- M3: Rich Presence (issues #31–#38) --------------------------
+
+        // Pure policy + payload building + artwork (no I/O except the
+        // artwork cache, which is pure-memory).
+        serviceCollection.AddSingleton<PresenceDecision>();
+        serviceCollection.AddSingleton<ArtworkResolver>();
+        serviceCollection.AddSingleton<PresenceOAuthStateStore>();
+
+        // Per-user presence opt-in records (SecretStore-backed).
+        serviceCollection.AddSingleton<IPresenceLinkStore, PresenceLinkStore>();
+
+        // Bot-embed fallback sink: rides the M1 gateway.
+        serviceCollection.AddSingleton<BotPresenceSink>();
+
+        // Headless primary sink (M3.1 GO): its own HttpClient because the
+        // sink issues relative paths against discord.com/api.
+        serviceCollection.AddSingleton(static provider =>
+            new HeadlessSessionSink(
+                new HttpClient { BaseAddress = new Uri("https://discord.com/api/v10/") },
+                provider.GetRequiredService<IPresenceLinkStore>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<ArtworkResolver>(),
+                provider.GetRequiredService<IDiscordOAuthService>(),
+                provider.GetRequiredService<ILogger<HeadlessSessionSink>>()));
+
+        // Preference order: headless → bot-embed → null. The selector picks
+        // the first available; NullSink is the terminal no-op.
+        serviceCollection.AddSingleton(static provider =>
+            new SinkSelector(
+                provider.GetRequiredService<HeadlessSessionSink>(),
+                provider.GetRequiredService<BotPresenceSink>(),
+                NullSink.Instance));
+
+        // Playback events → decisions → sink. Hosted so it attaches to
+        // ISessionManager for the lifetime of the server.
+        serviceCollection.AddSingleton<PlaybackTracker>();
+        serviceCollection.AddHostedService(static provider =>
+            provider.GetRequiredService<PlaybackTracker>());
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would

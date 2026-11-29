@@ -55,6 +55,17 @@ public interface IDiscordGateway
     Task WaitForDisconnectAsync(CancellationToken ct);
 
     /// <summary>
+    /// Sets (or clears, when <paramref name="details"/> is null) the bot's
+    /// Rich Presence — the degraded "bot-embed" fallback sink (M3.6/#36).
+    /// </summary>
+    /// <param name="details">First activity line, or null to clear.</param>
+    /// <param name="state">Second activity line, or null.</param>
+    /// <param name="listening">True for Listening, false for Watching.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Task.</returns>
+    Task SetPresenceAsync(string? details, string? state, bool listening, CancellationToken ct);
+
+    /// <summary>
     /// Replaces the globally registered slash commands.
     /// </summary>
     /// <param name="commands">Command definitions to publish.</param>

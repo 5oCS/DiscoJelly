@@ -7,15 +7,15 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512bd4?logo=dotnet&logoColor=white)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-> **Status: pre-alpha (M0 scaffold).** Every feature below is planned and tracked as a GitHub issue; nothing works end-to-end yet. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
+> **Status: pre-alpha — M0 scaffold, M1 bot core, M2 Discord SSO, and M3 Rich Presence are shipped**; M4–M7 (music, gamification, accounts, release) are planned. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
 
 ## Feature matrix
 
 | # | Feature | Milestone | Status | Issue |
 |---|---------|-----------|--------|-------|
 | 1 | Discord bot for music streaming in voice calls | M4 | planned | [#6](https://github.com/5oCS/DiscoJelly/issues/6) |
-| 2 | Discord Rich Presence (what's playing, per-user privacy) | M3 | planned | [#5](https://github.com/5oCS/DiscoJelly/issues/5) |
-| 3 | Discord SSO login (OAuth2 + PKCE, role-based access) | M2 | planned | [#4](https://github.com/5oCS/DiscoJelly/issues/4) |
+| 2 | Discord Rich Presence (what's playing, per-user privacy) | M3 | shipped | [#5](https://github.com/5oCS/DiscoJelly/issues/5) |
+| 3 | Discord SSO login (OAuth2 + PKCE, role-based access) | M2 | shipped | [#4](https://github.com/5oCS/DiscoJelly/issues/4) |
 | 4 | Leaderboards & achievements | M5 | planned | [#7](https://github.com/5oCS/DiscoJelly/issues/7) |
 | 5 | User account management & Discord account linking | M6 | planned | [#8](https://github.com/5oCS/DiscoJelly/issues/8) |
 | 6 | User onboarding | M6 | planned | [#8](https://github.com/5oCS/DiscoJelly/issues/8) |
@@ -27,13 +27,47 @@ Milestones: **M0** scaffold [#2](https://github.com/5oCS/DiscoJelly/issues/2) ·
 ## Design constraints
 
 - **One plugin, not four.** Everything ships in `Jellyfin.Plugin.DiscoJelly`; features are gated by configuration toggles (see the config page's collapsible sections).
-- **Rich Presence uses the undocumented headless-sessions API** — a bot token cannot set a user's presence. Validated by a go/no-go spike first (M3.1).
+- **Rich Presence uses the Social SDK headless-sessions API** — a bot token cannot set a user's presence. The M3.1 spike verified the endpoint, device flow, and `sdk.social_layer_presence` scope live (2026-11-29, GO — see [docs/research/headless-sessions.md](docs/research/headless-sessions.md)).
 - **Music runs in-process**: Jellyfin audio → ffmpeg → Opus → Discord voice, via Discord.Net's voice stack.
 - **SSO is clean-room** — `EvanTrow/Jellyfin-Discord-Auth` has no license, so we implement from Discord's OAuth2 docs and copy no code.
 - **Secrets never touch config files** — the bot token and client secret live in an AES-GCM SecretStore (M1.1).
 - **Gamification/onboarding/admin designs derive from Jellix (GPL-3.0)**, which our GPL-3.0 license permits. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Architecture details: [docs/architecture.md](docs/architecture.md).
+
+## Rich Presence (M3)
+
+Playback on Jellyfin shows up on each **linked** user's Discord profile — series + episode
+for TV, `Title (Year)` for movies, artist/album for music — with poster artwork when a
+public server URL is configured.
+
+**How it works**
+
+- A per-user pipeline turns Jellyfin's `PlaybackStart/Progress/Stopped` events into a
+  pure decision (publish vs. skip) and then into a Discord activity payload
+  (`Presence/`, `Tracking/PlaybackTracker.cs`). One truth: `PresenceDecision`.
+- Publishing uses the Social SDK **headless-sessions** endpoint
+  (`POST /users/@me/headless-sessions`) with the user's own OAuth grant — throttled to
+  5 sends/20 s with coalescing, 429-honoring backoff, and a session-token rotation.
+  When the spike says GO is false, a bot-embed fallback keeps a degraded status line.
+- **Users opt in themselves**: `/web/ConfigurationPage?name=DiscoJellyPresenceLink` →
+  "Link Discord account" (OAuth consent, `openid sdk.social_layer_presence`).
+  Unlinking clears live presence immediately.
+
+**Privacy gates** (all deny-by-default): feature toggle, per-user link, per-user
+opt-out list, media-kind allowlist (unknown kinds never publish), hidden/private
+library items, configured private tags, hide-while-paused, and a payload allowlist
+(`PrivacyFilter`) that strips anything that is not a Discord activity field — no tags,
+ratings, library names, other-user data, or server name ever leave the plugin.
+
+**Operator checklist**
+
+1. Discord application: add the presence redirect URI (config page → Rich Presence → Copy)
+   next to the SSO callback; the client secret is shared with SSO.
+2. Public server URL: absolute, non-loopback — Discord fetches
+   `/Items/{id}/Images/Primary` tokenless from it (loopback is rejected at save).
+3. Clear delay (0–3600 s) controls how long an activity survives a stop; unlink always
+   clears instantly.
 
 ## Development
 

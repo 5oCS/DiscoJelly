@@ -157,6 +157,102 @@ public sealed class DiscordOAuthService : IDiscordOAuthService
     }
 
     /// <inheritdoc />
+    public async Task<DiscordTokenResponse> RefreshTokenAsync(
+        string refreshToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(refreshToken);
+
+        var clientId = _config.Current.ApplicationId;
+        var clientSecret = await _secrets.GetAsync(SecretName, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+        {
+            throw new InvalidOperationException(
+                "Discord OAuth client ID/secret is not configured.");
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + "/oauth2/token");
+        request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+        var form = new List<KeyValuePair<string, string>>
+        {
+            new("grant_type", "refresh_token"),
+            new("refresh_token", refreshToken),
+            new("client_id", clientId),
+            new("client_secret", clientSecret)
+        };
+        request.Content = new FormUrlEncodedContent(form);
+
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning(
+                "Discord grant refresh failed with status {Status}.",
+                (int)response.StatusCode);
+            throw new DiscordOAuthException(
+                $"Discord grant refresh failed with status {(int)response.StatusCode}.")
+            {
+                StatusCode = (int)response.StatusCode
+            };
+        }
+
+        DiscordTokenResponse? token;
+        try
+        {
+            token = JsonSerializer.Deserialize<DiscordTokenResponse>(body, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new DiscordOAuthException("Discord refresh response was empty or malformed.", ex);
+        }
+
+        if (token is null || string.IsNullOrEmpty(token.AccessToken))
+        {
+            throw new DiscordOAuthException("Discord refresh response was empty or malformed.");
+        }
+
+        return token;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> RevokeAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        try
+        {
+            var clientId = _config.Current.ApplicationId;
+            var clientSecret = await _secrets.GetAsync(SecretName, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+            {
+                return false;
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, ApiBase + "/oauth2/token/revoke");
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+            var form = new List<KeyValuePair<string, string>>
+            {
+                new("token", token),
+                new("client_id", clientId),
+                new("client_secret", clientSecret)
+            };
+            request.Content = new FormUrlEncodedContent(form);
+            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogDebug(ex, "Token revocation failed (best effort).");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public Task<DiscordUser> GetUserAsync(
         string accessToken,
         CancellationToken cancellationToken = default)

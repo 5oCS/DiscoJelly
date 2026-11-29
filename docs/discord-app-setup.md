@@ -40,6 +40,12 @@ Run through this once per Jellyfin deployment.
    generic error. If users reach Jellyfin through more than one hostname,
    register each `https://<host>/DiscordAuth/Callback` as an additional redirect.
 
+   **Rich Presence (M3)** uses a second redirect from the same application:
+   register `https://<host>/DiscoJelly/api/presence/callback` exactly as shown
+   on the config page → Rich Presence → *Presence redirect URI*. Its scope set
+   is **`openid sdk.social_layer_presence`** (verified live by the M3.1 spike;
+   see `docs/research/headless-sessions.md`).
+
 3. Scopes requested by DiscoJelly: **`identify`**, **`email`**, **`guilds`**.
    No extra scopes need to be pre-approved for these three.
 

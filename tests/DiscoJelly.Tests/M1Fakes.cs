@@ -144,6 +144,14 @@ internal sealed class FakeGateway : IDiscordGateway
         return Task.CompletedTask;
     }
 
+    public (string? Details, string? State, bool Listening)? LastPresence { get; private set; }
+
+    public Task SetPresenceAsync(string? details, string? state, bool listening, CancellationToken ct)
+    {
+        LastPresence = (details, state, listening);
+        return Task.CompletedTask;
+    }
+
     public Task OverwriteGuildCommandsAsync(
         ulong guildId,
         IReadOnlyList<CommandDefinition> commands,
