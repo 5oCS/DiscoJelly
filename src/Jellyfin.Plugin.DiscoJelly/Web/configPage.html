@@ -464,6 +464,64 @@
                         /achievements pages. Designed from Jellix (GPL-3.0).
                     </div>
                 </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="GamificationRetentionMonths">Stats retention (months)</label>
+                    <input id="GamificationRetentionMonths" name="GamificationRetentionMonths"
+                           type="number" min="1" max="120" is="emby-input" />
+                    <div class="fieldDescription">
+                        Playback session rows older than this are purged monthly. Lifetime stats and
+                        unlocks are never deleted. (Months, not days — the retention job sweeps monthly.)
+                    </div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="AnnouncementMode">Achievement announcements</label>
+                    <select id="AnnouncementMode" name="AnnouncementMode" is="emby-select">
+                        <option value="dm">DM the linked Discord user (default)</option>
+                        <option value="channel">Post to a channel</option>
+                        <option value="log">Server log only (headless/testing)</option>
+                        <option value="disabled">Disabled — unlock silently</option>
+                    </select>
+                    <div class="fieldDescription">How achievement unlocks are announced.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="AnnouncementChannelId">Announcement channel id</label>
+                    <input id="AnnouncementChannelId" name="AnnouncementChannelId" type="text"
+                           is="emby-input" pattern="[0-9]*"
+                           placeholder="Discord channel snowflake (channel mode only)" />
+                    <div class="fieldDescription">Required when the mode above is "Post to a channel".</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="DefaultLeaderboardMetric">Default leaderboard metric</label>
+                    <select id="DefaultLeaderboardMetric" name="DefaultLeaderboardMetric" is="emby-select">
+                        <option value="watch">Watch time</option>
+                        <option value="movies">Movies</option>
+                        <option value="episodes">Episodes</option>
+                        <option value="series">Series</option>
+                    </select>
+                    <div class="fieldDescription">Used by /leaderboard when the metric option is omitted.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="LeaderboardEphemeral" name="LeaderboardEphemeral" type="checkbox" is="emby-checkbox" />
+                        <span>Make /leaderboard responses ephemeral</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Off by default: leaderboards are public. Personal commands (/account,
+                        /achievements) are always ephemeral.
+                    </div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="CustomAchievementsJson">Custom achievements (JSON array)</label>
+                    <textarea id="CustomAchievementsJson" name="CustomAchievementsJson" rows="6"
+                              is="emby-textarea"
+                              placeholder='[{"id":"first_watch","name":"First Watch","description":"Watch anything","metric":"watch_ticks","threshold":1}]'></textarea>
+                    <div class="fieldDescription">
+                        Merged over the shipped seeds by id. Metric: movies|episodes|series|
+                        watch_ticks|night_sessions|binge_days. Validated on save.
+                    </div>
+                    <div id="CustomAchievementsError" class="fieldDescription"
+                         style="display: none; color: #c62828; font-weight: bold;"></div>
+                </div>
             </details>
 
             <!-- ===================== Accounts (M6) ===================== -->

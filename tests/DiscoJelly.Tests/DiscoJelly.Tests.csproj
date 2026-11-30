@@ -20,6 +20,9 @@
          plugin output, but tests must be able to load BasePlugin types. -->
     <PackageReference Include="Jellyfin.Controller" Version="12.0.0" />
     <PackageReference Include="Jellyfin.Model" Version="12.0.0" />
+    <!-- Full Microsoft.Data.Sqlite (bundle_green 2.1.13 — same as the host)
+         so tests run without Jellyfin. Runtime assets stay in test output. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup>

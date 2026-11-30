@@ -28,6 +28,7 @@ public sealed class DiscordBotService : BackgroundService
     private readonly CommandRegistry _commands;
     private readonly SsoCommands? _ssoCommands;
     private readonly MusicCommands? _musicCommands;
+    private readonly GamificationCommands? _gamificationCommands;
     private readonly MusicUtilityCommands? _musicUtilityCommands;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly Random _random;
@@ -59,8 +60,9 @@ public sealed class DiscordBotService : BackgroundService
         ILogger<DiscordBotService> logger,
         SsoCommands? ssoCommands = null,
         MusicCommands? musicCommands = null,
-        MusicUtilityCommands? musicUtilityCommands = null)
-        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands)
+        MusicUtilityCommands? musicUtilityCommands = null,
+        GamificationCommands? gamificationCommands = null)
+        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands, gamificationCommands)
     {
     }
 
@@ -78,11 +80,13 @@ public sealed class DiscordBotService : BackgroundService
         Func<TimeSpan, CancellationToken, Task> delay,
         SsoCommands? ssoCommands = null,
         MusicCommands? musicCommands = null,
-        MusicUtilityCommands? musicUtilityCommands = null)
+        MusicUtilityCommands? musicUtilityCommands = null,
+        GamificationCommands? gamificationCommands = null)
     {
         _ssoCommands = ssoCommands;
         _musicCommands = musicCommands;
         _musicUtilityCommands = musicUtilityCommands;
+        _gamificationCommands = gamificationCommands;
         _secrets = secrets;
         _gateway = gateway;
         _config = config;
@@ -141,6 +145,7 @@ public sealed class DiscordBotService : BackgroundService
             _ssoCommands?.Register(_commands);
             _musicCommands?.Register(_commands);
             _musicUtilityCommands?.Register(_commands);
+            _gamificationCommands?.Register(_commands);
         }
 
         var attempt = 0;

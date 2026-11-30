@@ -170,3 +170,61 @@ Not published yet (M7). Once released: download `DiscoJelly-<version>.zip` from 
 ## License
 
 [GPL-3.0](LICENSE) — chosen deliberately so code derived from Jellix and Jellycord (both GPL-3.0) can be reused directly.
+
+## Gamification (M5)
+
+Persistent playback stats, achievements, and privacy-aware leaderboards —
+designed from Jellix (GPL-3.0), ported clean-room against the issue specs.
+
+### Commands (Discord)
+
+| Command | What it does |
+| --- | --- |
+| `/discojelly-account` | Dashboard embed: lifetime watch time, session count, privacy state, continue-watching top 3. **Ephemeral.** Privacy buttons: Public / Private / Anonymous. |
+| `/discojelly-leaderboard [metric] [period]` | Ranked board with medals and your rank footer. Metrics: `watch`/`movies`/`episodes`/`series` (default from config); periods: `today`/`week` (Monday-start)/`month`/`year`/`all`. Public unless `LeaderboardEphemeral`. Refresh button re-runs the same query. |
+| `/discojelly-achievements` | Two-phase embed: unlocked with unlock dates, locked with progress bars (`42/50` ▰▰▰…). **Ephemeral.** |
+
+Personal commands are always ephemeral; a 5 s per-user cooldown guards them
+inline until M6.5 ships the shared one.
+
+### How watch time is counted
+
+`PlaybackTimeCalculator` turns position samples into honest media time:
+paused samples give no credit, backward seeks reset the baseline, wall gaps
+beyond the resume window start a new segment (no credit for the gap), a
+stall longer than 30 s never inflates the total, and a wall-clock guard
+clamps samples claiming more than 2× the plausible rate for three
+consecutive samples (bounded inflation, documented in code). Credit is the
+media-tick delta itself — speed-independent. The single-writer tracking
+service stamps wall time at **event** time, persists sessions through a
+`Channel` loop, recovers orphans at startup, and sweeps retention monthly.
+
+### Periods and privacy
+
+Bounded periods (today/week/month/year) aggregate `playback_sessions`
+bucketed by end time; all-time reads cumulative `playback_stats` — their
+totals are lifetime and cannot produce period numbers (documented
+tradeoff). Privacy lives in `leaderboard_prefs`: **private** users are
+invisible to everyone (including rankings — the gap shows), **anonymous**
+users appear as `Anonymous` with no id, and your own row is always visible
+to you. Ties break on earlier last activity.
+
+### Achievements
+
+Six seeds ship enabled: Film Fan (50 movies), Cineaste (250), Series
+Junkie (500 episodes), Night Owl (session started 02:00–06:00 local),
+Binge Watcher (3+ distinct episodes on 3 local days), No Life (1000 h).
+Custom definitions from the config JSON merge over seeds by id — validated
+on save (unique ids, known metrics, threshold > 0). Unlocks commit to the
+ledger **before** announcing (DM / channel / log / disabled), so a failed
+announcement can never roll one back, and the primary key guarantees
+announce-once.
+
+### Known limitations
+
+- Retention is configured in **months** and swept monthly (the job and
+  config follow the session-row lifetime; stats and unlocks are lifetime).
+- Bounded-period sessions are bucketed whole by their end time — a session
+  spanning midnight lands in the window where it closed.
+- The per-user command cooldown is in-memory (resets on restart) until
+  M6.5's shared cooldown.

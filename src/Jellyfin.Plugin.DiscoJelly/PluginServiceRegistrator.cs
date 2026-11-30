@@ -3,6 +3,8 @@ using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
+using Jellyfin.Plugin.DiscoJelly.Data;
+using Jellyfin.Plugin.DiscoJelly.Gamification;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
 using Jellyfin.Plugin.DiscoJelly.Music;
 using Jellyfin.Plugin.DiscoJelly.Music.Voice;
@@ -241,6 +243,38 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<IFfmpegLocator>(),
             provider.GetRequiredService<CommandRegistry>()));
         serviceCollection.AddHostedService<VoiceIdleTicker>();
+
+        // M5.1 (#47): plugin database — host-provided SQLite, migrations run
+        // once at start via DatabaseStartupService (logged).
+        serviceCollection.AddSingleton(static _ =>
+        {
+            var plugin = Plugin.Instance
+                ?? throw new InvalidOperationException("Plugin.Instance not set before DI registration");
+            return new DiscoJellyDatabase(Path.Combine(plugin.DataFolderPath, "discojelly.db"));
+        });
+        serviceCollection.AddSingleton<DiscoJellyMigrator>();
+        serviceCollection.AddHostedService<DatabaseStartupService>();
+
+        // M5 gamification (#50): achievements evaluate on every stats write,
+        // so the service is the tracking hook's IAchievementUnlockSink.
+        serviceCollection.AddSingleton<AchievementStore>();
+        serviceCollection.AddSingleton<IGamificationItemInfo, LibraryItemInfo>();
+        serviceCollection.AddSingleton<AchievementAnnouncer>();
+        serviceCollection.AddSingleton<AchievementService>();
+        serviceCollection.AddSingleton<IAchievementUnlockSink>(
+            provider => provider.GetRequiredService<AchievementService>());
+        serviceCollection.AddSingleton<IGamificationUsers, LibraryUsers>();
+        serviceCollection.AddSingleton<LeaderboardService>();
+        serviceCollection.AddSingleton(static provider => new GamificationCommands(
+            provider.GetRequiredService<LeaderboardService>(),
+            provider.GetRequiredService<PlaybackSessionStore>(),
+            provider.GetRequiredService<AchievementService>(),
+            provider.GetRequiredService<AchievementStore>(),
+            provider.GetRequiredService<IGamificationItemInfo>(),
+            provider.GetRequiredService<ILinkStore>(),
+            provider.GetRequiredService<IPluginConfigProvider>()));
+        serviceCollection.AddSingleton<PlaybackSessionStore>();
+        serviceCollection.AddHostedService<PlaybackTrackingService>();
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would
