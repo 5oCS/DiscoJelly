@@ -391,8 +391,63 @@
                     </label>
                     <div class="fieldDescription">
                         Play, queue, shuffle, and skip Jellyfin audio in Discord voice channels.
-                        Channel restrictions and volume defaults land with M4.
                     </div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="MusicAutoPlay" name="MusicAutoPlay" type="checkbox" is="emby-checkbox" />
+                        <span>Auto-start playback when tracks arrive</span>
+                    </label>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="MusicDjRole">DJ role</label>
+                    <input id="MusicDjRole" name="MusicDjRole" type="text" is="emby-input"
+                           placeholder="empty = any allowlisted member may skip/stop/volume" />
+                    <div class="fieldDescription">Role name (exact) required for skip, stop, remove, move, shuffle.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="MusicDefaultVolume">Default volume (0-100)</label>
+                    <input id="MusicDefaultVolume" name="MusicDefaultVolume" type="number" min="0" max="100" is="emby-input" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="VoiceIdleSeconds">Voice idle auto-leave (seconds)</label>
+                    <input id="VoiceIdleSeconds" name="VoiceIdleSeconds" type="number" min="30" max="86400" is="emby-input" />
+                    <div class="fieldDescription">The bot leaves an empty or trackless voice channel after this many seconds.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="FfmpegOverridePath">ffmpeg path (empty = auto-detect)</label>
+                    <input id="FfmpegOverridePath" name="FfmpegOverridePath" type="text" is="emby-input"
+                           placeholder="/usr/lib/jellyfin-ffmpeg/ffmpeg" />
+                    <div class="fieldDescription">Requires libsodium/libopus for Discord voice — see docs/voice-natives.md.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="MusicAttributeToUser" name="MusicAttributeToUser" type="checkbox" is="emby-checkbox" />
+                        <span>Attribute playback to the requesting linked user</span>
+                    </label>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="MusicScrobbleEnabled" name="MusicScrobbleEnabled" type="checkbox" is="emby-checkbox" />
+                        <span>Report bot playback to Jellyfin (resume points)</span>
+                    </label>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="MusicScrobbleUnlinked">Unlinked requesters</label>
+                    <select id="MusicScrobbleUnlinked" name="MusicScrobbleUnlinked" style="width: 100%;">
+                        <option value="skip">Skip scrobbling (default)</option>
+                        <option value="service">Attribute to service user</option>
+                    </select>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="MusicScrobbleServiceUser">Service user (for "attribute to service user")</label>
+                    <input id="MusicScrobbleServiceUser" name="MusicScrobbleServiceUser" type="text" is="emby-input" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="MusicBridgeGuildId">Bridge guild id (empty = first allowlisted)</label>
+                    <input id="MusicBridgeGuildId" name="MusicBridgeGuildId" type="text" is="emby-input"
+                           pattern="[0-9]*" placeholder="Discord guild snowflake" />
+                    <div class="fieldDescription">Guild that Jellyfin-web "enqueue into Discord" targets.</div>
                 </div>
             </details>
 
