@@ -123,6 +123,30 @@ public sealed class AchievementStore
         return ids;
     }
 
+    /// <summary>Unlocked ids with their unlock time (unix seconds) —
+    /// /achievements shows the date (M5.6/#52).</summary>
+    public IReadOnlyList<(string AchievementId, long UnlockedAtUnix)> GetUnlocksWithDates(
+        Guid userId)
+    {
+        var rows = new List<(string, long)>();
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT achievement_id, unlocked_at
+            FROM achievement_unlocks
+            WHERE user_id = $u
+            ORDER BY unlocked_at;
+            """;
+        command.Parameters.AddWithValue("$u", userId.ToString());
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetString(0), reader.GetInt64(1)));
+        }
+
+        return rows;
+    }
+
     /// <summary>Lifetime watch ticks for a user (WatchTicks metric).</summary>
     public long GetWatchTicks(Guid userId)
     {

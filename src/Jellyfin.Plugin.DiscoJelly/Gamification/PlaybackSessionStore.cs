@@ -245,6 +245,35 @@ public sealed class PlaybackSessionStore
         return command.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// Most recently watched items for the continue-watching row of
+    /// <c>/account</c> (M5.6/#52): (item, last_played) newest first.
+    /// </summary>
+    public IReadOnlyList<(Guid ItemId, long LastPlayed)> GetRecentItems(
+        Guid userId,
+        int limit)
+    {
+        var rows = new List<(Guid, long)>();
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT item_id, last_played
+            FROM playback_stats
+            WHERE user_id = $u
+            ORDER BY last_played DESC
+            LIMIT $n;
+            """;
+        command.Parameters.AddWithValue("$u", userId.ToString());
+        command.Parameters.AddWithValue("$n", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add((Guid.Parse(reader.GetString(0)), reader.GetInt64(1)));
+        }
+
+        return rows;
+    }
+
     /// <summary>User-level lifetime totals (aggregated per-item stats).</summary>
     public (long Ticks, long Sessions)? GetStats(Guid userId)
     {

@@ -341,6 +341,8 @@ public sealed class AchievementTests : IDisposable
 
         public Guid? SeriesIdOf(Guid itemId)
             => _items.TryGetValue(itemId, out var entry) ? entry.Series : null;
+
+        public string TitleOf(Guid itemId) => "item-" + itemId.ToString("N")[..6];
     }
 
     private sealed class TestClock : TimeProvider

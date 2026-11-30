@@ -149,7 +149,7 @@ public sealed class AchievementService : IAchievementUnlockSink
     /// Night window = session start in [02:00, 06:00) local (server time);
     /// a binge day = a local date with 3+ distinct watched episodes.
     /// </summary>
-    internal Dictionary<AchievementMetric, long> ComputeMetrics(Guid userId)
+    public Dictionary<AchievementMetric, long> ComputeMetrics(Guid userId)
     {
         var metrics = new Dictionary<AchievementMetric, long>
         {

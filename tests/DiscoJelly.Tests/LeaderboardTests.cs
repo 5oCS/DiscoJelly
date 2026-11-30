@@ -340,6 +340,8 @@ public sealed class LeaderboardTests : IDisposable
 
         public Guid? SeriesIdOf(Guid itemId)
             => _map.TryGetValue(itemId, out var e) ? e.Series : null;
+
+        public string TitleOf(Guid itemId) => "item-" + itemId.ToString("N")[..6];
     }
 
     private sealed class FakeUsers : IGamificationUsers

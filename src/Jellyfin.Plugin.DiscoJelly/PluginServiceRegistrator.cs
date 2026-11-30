@@ -265,6 +265,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider => provider.GetRequiredService<AchievementService>());
         serviceCollection.AddSingleton<IGamificationUsers, LibraryUsers>();
         serviceCollection.AddSingleton<LeaderboardService>();
+        serviceCollection.AddSingleton(static provider => new GamificationCommands(
+            provider.GetRequiredService<LeaderboardService>(),
+            provider.GetRequiredService<PlaybackSessionStore>(),
+            provider.GetRequiredService<AchievementService>(),
+            provider.GetRequiredService<AchievementStore>(),
+            provider.GetRequiredService<IGamificationItemInfo>(),
+            provider.GetRequiredService<ILinkStore>(),
+            provider.GetRequiredService<IPluginConfigProvider>()));
         serviceCollection.AddSingleton<PlaybackSessionStore>();
         serviceCollection.AddHostedService<PlaybackTrackingService>();
 

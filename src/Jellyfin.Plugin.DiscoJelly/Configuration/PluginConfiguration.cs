@@ -238,6 +238,10 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// (string: snowflakes exceed 2^53).</summary>
     public string AnnouncementChannelId { get; set; } = string.Empty;
 
+    /// <summary>When true, /leaderboard responses are ephemeral instead
+    /// of public (M5.6/#52; personal commands are always ephemeral).</summary>
+    public bool LeaderboardEphemeral { get; set; }
+
     /// <summary>Custom achievement definitions as a JSON array
     /// <c>[{"id":..,"name":..,"description":..,"metric":..,"threshold":..}]</c>
     /// merged over the shipped seeds by id (M5, issue #50).</summary>

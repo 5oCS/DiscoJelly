@@ -31,6 +31,9 @@ public interface IGamificationItemInfo
 
     /// <summary>Owning series of an episode, null when not an episode.</summary>
     Guid? SeriesIdOf(Guid itemId);
+
+    /// <summary>Display title for continue-watching rows (M5.6/#52).</summary>
+    string TitleOf(Guid itemId);
 }
 
 /// <summary>
@@ -67,4 +70,10 @@ public sealed class LibraryItemInfo : IGamificationItemInfo
 
         return null;
     }
+
+    /// <inheritdoc />
+    public string TitleOf(Guid itemId)
+        => _library.GetItemById(itemId)?.Name is { Length: > 0 } name
+            ? name
+            : "Unknown item";
 }

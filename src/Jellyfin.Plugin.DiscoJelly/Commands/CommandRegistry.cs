@@ -37,7 +37,25 @@ public sealed class CommandRegistry
     /// Registered commands in stable name order, ready for publishing.
     /// </summary>
     public IReadOnlyList<CommandDefinition> Definitions =>
-        _commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
+        _commands.Values
+            .Where(c => c.Publish) // component routes are dispatched, not published
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
+    /// Registers a button/component route keyed by its custom id
+    /// (M5.6/#52). Component routes dispatch through the same
+    /// <see cref="DispatchAsync"/> pipeline (scope gating + failure
+    /// isolation) but are never published as slash commands.
+    /// </summary>
+    /// <param name="customId">Exact component custom id.</param>
+    /// <param name="handler">Click handler.</param>
+    public void RegisterComponent(string customId, Func<IDiscoInteraction, Task> handler)
+    {
+        ArgumentNullException.ThrowIfNull(customId);
+        ArgumentNullException.ThrowIfNull(handler);
+        Register(new CommandDefinition(customId, "component", handler, Publish: false));
+    }
 
     /// <summary>
     /// Registers a command. On name collision the first registration wins

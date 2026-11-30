@@ -19,7 +19,14 @@ internal sealed class DiscoInteraction : IDiscoInteraction
 
     /// <inheritdoc />
     public string CommandName =>
-        (_interaction.Data as IApplicationCommandInteractionData)?.Name ?? string.Empty;
+        _interaction switch
+        {
+            // Button/select clicks route by custom id (M5.6/#52) — the
+            // registry dispatches them like commands.
+            Discord.WebSocket.SocketMessageComponent component => component.Data.CustomId,
+            _ => (_interaction.Data as IApplicationCommandInteractionData)?.Name
+                ?? string.Empty,
+        };
 
     /// <inheritdoc />
     public ulong? GuildId => _interaction.GuildId;
@@ -54,4 +61,29 @@ internal sealed class DiscoInteraction : IDiscoInteraction
     /// <inheritdoc />
     public Task RespondAsync(string content, Discord.Embed embed, bool ephemeral) =>
         _interaction.RespondAsync(content, embed: embed, ephemeral: ephemeral);
+
+    public Task RespondAsync(
+        string content,
+        Discord.Embed embed,
+        IReadOnlyList<Discord.ActionRowBuilder>? rows,
+        bool ephemeral)
+    {
+        Discord.MessageComponent? components = null;
+        if (rows is { Count: > 0 })
+        {
+            var builder = new Discord.ComponentBuilder();
+            foreach (var row in rows)
+            {
+                builder.AddRow(row);
+            }
+
+            components = builder.Build();
+        }
+
+        return _interaction.RespondAsync(
+            content,
+            embed: embed,
+            components: components,
+            ephemeral: ephemeral);
+    }
 }

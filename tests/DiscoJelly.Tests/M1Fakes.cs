@@ -57,6 +57,9 @@ internal sealed class FakeInteraction : IDiscoInteraction
 
     public SocketInteraction? Raw => null;
 
+    /// <summary>Test-settable invoker id (hides the interface default).</summary>
+    public ulong? DiscordUserId { get; init; }
+
     public IReadOnlyDictionary<string, object?> Options { get; init; } =
         new Dictionary<string, object?>();
 
