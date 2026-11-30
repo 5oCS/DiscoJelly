@@ -58,7 +58,7 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         var applied = migrator.Migrate();
 
-        Assert.Equal(new[] { 1 }, applied);
+        Assert.Equal(new[] { 1, 2 }, applied);
 
         var tables = QueryStrings(db,
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;");
@@ -67,6 +67,9 @@ public sealed class DatabaseMigrationTests : IDisposable
                      "playback_sessions", "playback_stats", "achievements",
                      "achievement_unlocks", "leaderboard_prefs", "saved_queues",
                      "schema_version",
+                     // v2 (M6): account + audit tables slot in
+                     "account_links", "link_codes", "password_tickets",
+                     "onboarding_requests", "audit_log",
                  })
         {
             Assert.Contains(expected, tables);
@@ -80,9 +83,9 @@ public sealed class DatabaseMigrationTests : IDisposable
         var journal = QueryStrings(db, "PRAGMA journal_mode;");
         Assert.Equal("wal", journal.Single(), StringComparer.OrdinalIgnoreCase);
 
-        // v1 has contiguous versions with recorded timestamps
+        // contiguous versions with recorded timestamps
         var versions = QueryStrings(db, "SELECT CAST(version AS TEXT) FROM schema_version;");
-        Assert.Equal(new[] { "1" }, versions);
+        Assert.Equal(new[] { "1", "2" }, versions);
     }
 
     [Fact]
@@ -94,11 +97,11 @@ public sealed class DatabaseMigrationTests : IDisposable
         var first = migrator.Migrate();
         var second = migrator.Migrate();
 
-        Assert.Equal(new[] { 1 }, first);
+        Assert.Equal(new[] { 1, 2 }, first);
         Assert.Empty(second);
 
         var versions = QueryStrings(db, "SELECT CAST(version AS TEXT) FROM schema_version;");
-        Assert.Equal(new[] { "1" }, versions);
+        Assert.Equal(new[] { "1", "2" }, versions);
     }
 
     [Fact]
@@ -106,19 +109,20 @@ public sealed class DatabaseMigrationTests : IDisposable
     {
         var db = NewDatabase();
 
-        // A future build (M6) ships v2 on top of the same v1 file.
-        var v2 = new Migration(2, "CREATE TABLE IF NOT EXISTS m6_accounts (link_id TEXT PRIMARY KEY);");
-        var futureList = new List<Migration>(DiscoJellyMigrator.ProductionMigrations) { v2 };
+        // A future build (post-M6) ships v3 on top of the same v1+v2 file.
+        var v3 = new Migration(3, "CREATE TABLE IF NOT EXISTS future_features (x TEXT PRIMARY KEY);");
+        var futureList = new List<Migration>(DiscoJellyMigrator.ProductionMigrations) { v3 };
         var applied = new DiscoJellyMigrator(db, futureList).Migrate();
 
-        Assert.Equal(new[] { 1, 2 }, applied);
+        Assert.Equal(new[] { 1, 2, 3 }, applied);
         var tables = QueryStrings(db,
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;");
-        Assert.Contains("m6_accounts", tables);
-        Assert.Contains("playback_stats", tables); // v1 untouched by v2
+        Assert.Contains("future_features", tables);
+        Assert.Contains("playback_stats", tables); // v1 untouched by later migrations
+        Assert.Contains("account_links", tables);  // real v2 landed too
 
-        // Downgrade/corruption: an OLD build (v1 only) refuses to run against
-        // the newer database instead of silently skipping.
+        // Downgrade/corruption: an OLD build (knows only 1+2) refuses to run
+        // against the newer database instead of silently skipping.
         var oldBuild = new DiscoJellyMigrator(db);
         var ex = Assert.Throws<InvalidOperationException>(() => oldBuild.Migrate());
         Assert.Contains("newer database", ex.Message, StringComparison.Ordinal);
@@ -162,9 +166,9 @@ public sealed class DatabaseMigrationTests : IDisposable
         // re-applies v1 — which is safe because every statement is
         // CREATE ... IF NOT EXISTS.
         var applied = migrator.Migrate();
-        Assert.Equal(new[] { 1 }, applied);
+        Assert.Equal(new[] { 1, 2 }, applied);
         var versions = QueryStrings(db, "SELECT CAST(version AS TEXT) FROM schema_version;");
-        Assert.Equal(new[] { "1" }, versions);
+        Assert.Equal(new[] { "1", "2" }, versions);
     }
 
     [Fact]
@@ -174,18 +178,18 @@ public sealed class DatabaseMigrationTests : IDisposable
         var goodV1 = new DiscoJellyMigrator(db);
         goodV1.Migrate();
 
-        var brokenV2 = new Migration(
-            2,
+        var brokenV3 = new Migration(
+            3,
             "CREATE TABLE IF NOT EXISTS probe_rollback (x INTEGER);\nTHIS IS NOT VALID SQL;");
-        var list = new List<Migration>(DiscoJellyMigrator.ProductionMigrations) { brokenV2 };
+        var list = new List<Migration>(DiscoJellyMigrator.ProductionMigrations) { brokenV3 };
 
         Assert.Throws<SqliteException>(() => new DiscoJellyMigrator(db, list).Migrate());
 
-        // The transaction rolled back: no partial table, version still 1.
+        // The transaction rolled back: no partial table, version still 1+2.
         var tables = QueryStrings(db, "SELECT name FROM sqlite_master WHERE type='table';");
         Assert.DoesNotContain("probe_rollback", tables);
         var versions = QueryStrings(db, "SELECT CAST(version AS TEXT) FROM schema_version;");
-        Assert.Equal(new[] { "1" }, versions);
+        Assert.Equal(new[] { "1", "2" }, versions);
     }
 
     [Fact]
@@ -194,12 +198,12 @@ public sealed class DatabaseMigrationTests : IDisposable
         var db = NewDatabase();
 
         var firstLog = new CapturingLogger<DatabaseStartupService>();
-        await new DatabaseStartupService(new DiscoJellyMigrator(db), firstLog)
+        await new DatabaseStartupService(new DiscoJellyMigrator(db), NewAudit(db), firstLog)
             .StartAsync(CancellationToken.None);
-        Assert.True(firstLog.Contains("applied 1 migration"), firstLog.Entries.ToString());
+        Assert.True(firstLog.Contains("applied 2 migration"), firstLog.Entries.ToString());
 
         var secondLog = new CapturingLogger<DatabaseStartupService>();
-        await new DatabaseStartupService(new DiscoJellyMigrator(db), secondLog)
+        await new DatabaseStartupService(new DiscoJellyMigrator(db), NewAudit(db), secondLog)
             .StartAsync(CancellationToken.None);
         Assert.True(secondLog.Contains("up to date"), secondLog.Entries.ToString());
         Assert.DoesNotContain(secondLog.Entries, e => e.Level == LogLevel.Error);
@@ -220,4 +224,10 @@ public sealed class DatabaseMigrationTests : IDisposable
         var ex = Assert.Throws<ArgumentException>(() => new DiscoJellyMigrator(db, list));
         Assert.Contains("contiguous", ex.Message, StringComparison.Ordinal);
     }
+
+    private static Jellyfin.Plugin.DiscoJelly.Audit.AuditLog NewAudit(
+        Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyDatabase db)
+        => new(db, new FakeConfigProvider(), null,
+            new CapturingLogger<Jellyfin.Plugin.DiscoJelly.Audit.AuditLog>());
+
 }

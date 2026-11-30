@@ -254,6 +254,10 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// <summary>Months of playback_sessions rows to keep; stats are lifetime and never pruned (M5, #49).</summary>
     public int GamificationRetentionMonths { get; set; } = 12;
 
+    /// <summary>Audit log retention in days (M6, issue #59). Rows older
+    /// than this are purged at plugin start. Default 365; bounded 1–3650.</summary>
+    public int AuditRetentionDays { get; set; } = 365;
+
     /// <summary>Enable account linking and onboarding (M6).</summary>
     public bool AccountsEnabled { get; set; }
 
@@ -345,6 +349,14 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "RoleSyncIntervalMinutes must be between 1 and 1440.",
                 new[] { nameof(RoleSyncIntervalMinutes) });
+        }
+
+        // --- Audit (M6.6/#59) ---
+        if (AuditRetentionDays < 1 || AuditRetentionDays > 3650)
+        {
+            yield return new ValidationResult(
+                "AuditRetentionDays must be between 1 and 3650.",
+                new[] { nameof(AuditRetentionDays) });
         }
 
         // --- Presence (M3.8/#38) ---
