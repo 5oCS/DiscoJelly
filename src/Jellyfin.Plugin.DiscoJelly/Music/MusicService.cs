@@ -52,7 +52,8 @@ public sealed class MusicService : IAsyncDisposable
         AudioPipeline pipeline,
         IPluginConfigProvider config,
         ILogger<MusicService>? logger = null,
-        IVoiceGateway? gateway = null)
+        IVoiceGateway? gateway = null,
+        ScrobbleReporter? scrobbler = null)
     {
         _voice = voice;
         _queue = queue;
@@ -60,10 +61,12 @@ public sealed class MusicService : IAsyncDisposable
         _pipeline = pipeline;
         _config = config;
         _gateway = gateway;
+        _scrobbler = scrobbler;
         _log = logger ?? NullLogger<MusicService>.Instance;
     }
 
     private readonly IVoiceGateway? _gateway;
+    private readonly ScrobbleReporter? _scrobbler;
 
     /// <summary>Queue service (commands display against it).</summary>
     public QueueService Queue => _queue;
@@ -86,7 +89,8 @@ public sealed class MusicService : IAsyncDisposable
         ulong guildId,
         ulong voiceChannelId,
         string query,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? requesterUserId = null)
     {
         var matches = await _resolver.SearchAsync(query, 5, ct).ConfigureAwait(false);
         if (matches.Count == 0)
@@ -94,7 +98,8 @@ public sealed class MusicService : IAsyncDisposable
             return new MusicEnqueueResult(0, 0, false, null, _queue.Current(guildId));
         }
 
-        return await EnqueueAsync(guildId, voiceChannelId, matches, ct).ConfigureAwait(false);
+        return await EnqueueAsync(guildId, voiceChannelId, matches, ct, requesterUserId)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Enqueue tracks and auto-start when idle (see
@@ -108,12 +113,19 @@ public sealed class MusicService : IAsyncDisposable
         ulong guildId,
         ulong voiceChannelId,
         IReadOnlyList<QueueTrack> tracks,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? requesterUserId = null)
     {
         if (tracks.Count == 0)
         {
             return Task.FromResult(
                 new MusicEnqueueResult(0, 0, false, null, _queue.Current(guildId)));
+        }
+
+        // Correlation id end-to-end (M4.7/#45): attribution config gates it.
+        if (requesterUserId is not null && _config.Current.MusicAttributeToUser)
+        {
+            tracks = tracks.Select(t => t.WithRequester(requesterUserId)).ToArray();
         }
 
         var snapshot = _queue.Enqueue(guildId, tracks);
@@ -363,7 +375,8 @@ public sealed class MusicService : IAsyncDisposable
             return new MusicEnqueueResult(0, 0, false, null, _queue.Current(guildId));
         }
 
-        return await EnqueueAsync(guildId, voiceChannelId, liked, ct).ConfigureAwait(false);
+        return await EnqueueAsync(guildId, voiceChannelId, liked, ct, jellyfinUserId)
+            .ConfigureAwait(false);
     }
 
     private void StartLoop(ulong guildId, ulong voiceChannelId)
@@ -410,6 +423,10 @@ public sealed class MusicService : IAsyncDisposable
                     continue; // same track replays with the new volume
                 }
 
+                var elapsedTicks = pb.StartedAt is { } trackStart
+                    ? Math.Max(0, (long)(DateTimeOffset.UtcNow - trackStart).TotalSeconds * 10_000_000L)
+                    : 0;
+                _ = ReportSafelyAsync(track, PlayAction.Stop, elapsedTicks);
                 _queue.RecordEnd(guildId, reason);
                 if (reason == TrackEndReason.Stopped)
                 {
@@ -479,6 +496,11 @@ public sealed class MusicService : IAsyncDisposable
             // endpoint state is informational here; the manager reconnects
         }
 
+        _ = ReportSafelyAsync(track, PlayAction.Start, 0);
+        pb.NextScrobbleAt = pb.StartedAt is { } started
+            ? started.Add(TimeSpan.FromSeconds(30))
+            : DateTimeOffset.UtcNow.AddSeconds(30);
+
         try
         {
             await _pipeline.RunAsync(
@@ -486,7 +508,11 @@ public sealed class MusicService : IAsyncDisposable
                 {
                     InputPath = item.Path,
                     VolumePercent = Volume(guildId),
-                    OnAudioBytes = _ => _voice.Touch(guildId)
+                    OnAudioBytes = _ =>
+                    {
+                        _voice.Touch(guildId);
+                        ScrobbleProgress(pb, track, guildId);
+                    }
                 },
                 pcm,
                 pb.Controls,
@@ -516,6 +542,42 @@ public sealed class MusicService : IAsyncDisposable
                 ex.Detail);
             return TrackEndReason.Failed;
         }
+    }
+
+    private void ScrobbleProgress(GuildPlayback pb, QueueTrack track, ulong guildId)
+    {
+        if (_scrobbler is null || pb.StartedAt is not { } started || pb.NextScrobbleAt is not { } due)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now < due)
+        {
+            return;
+        }
+
+        pb.NextScrobbleAt = now.AddSeconds(30);
+        var ticks = Math.Max(0, (long)(now - started).TotalSeconds * 10_000_000L);
+        _ = ReportSafelyAsync(track, PlayAction.Progress, ticks, paused: pb.Controls.IsPaused, guildId);
+    }
+
+    private async Task ReportSafelyAsync(
+        QueueTrack track,
+        PlayAction action,
+        long positionTicks,
+        bool paused = false,
+        ulong guildId = 0)
+    {
+        _ = guildId;
+        if (_scrobbler is null)
+        {
+            return;
+        }
+
+        // ScrobbleReporter never throws (contract); still never block callers.
+        await _scrobbler.ReportAsync(track, action, positionTicks, paused)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -558,5 +620,6 @@ public sealed class MusicService : IAsyncDisposable
         public volatile bool SkipRequested;
         public volatile bool RestartForVolume;
         public DateTimeOffset? StartedAt;
+        public DateTimeOffset? NextScrobbleAt;
     }
 }

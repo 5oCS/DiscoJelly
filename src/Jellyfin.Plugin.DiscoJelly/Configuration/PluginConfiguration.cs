@@ -183,6 +183,33 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     public bool MusicAutoPlay { get; set; } = true;
 
     /// <summary>
+    /// Attribute bot playback to the requesting linked user (M4.7/#45).
+    /// Off = requester correlation id is dropped and scrobbling skips.
+    /// </summary>
+    public bool MusicAttributeToUser { get; set; } = true;
+
+    /// <summary>
+    /// Report bot playback to Jellyfin (resume points / play state,
+    /// M4.7/#45).
+    /// </summary>
+    public bool MusicScrobbleEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Behavior for unlinked requesters: "skip" (default, documented) or
+    /// "service" (attribute to <see cref="MusicScrobbleServiceUser"/>).
+    /// </summary>
+    public string MusicScrobbleUnlinked { get; set; } = "skip";
+
+    /// <summary>Jellyfin username used when MusicScrobbleUnlinked = "service".</summary>
+    public string MusicScrobbleServiceUser { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Guild the Jellyfin-web bridge enqueues into (M4.7/#45). 0 = first
+    /// allowlisted guild.
+    /// </summary>
+    public ulong MusicBridgeGuildId { get; set; }
+
+    /// <summary>
     /// Explicit ffmpeg binary path (M4.3/#41). Empty = auto-detect:
     /// Jellyfin's bundled /usr/lib/jellyfin-ffmpeg/ffmpeg, distro locations,
     /// then PATH.

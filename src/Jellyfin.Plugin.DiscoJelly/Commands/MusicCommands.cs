@@ -16,6 +16,7 @@ public sealed class MusicCommands
 {
     private readonly MusicService _music;
     private readonly IPluginConfigProvider _config;
+    private readonly Sso.ILinkStore? _links;
     private readonly Func<IDiscoInteraction, ulong?> _voiceChannelOf;
 
     /// <summary>Initializes a new instance of the <see cref="MusicCommands"/> class.</summary>
@@ -27,10 +28,12 @@ public sealed class MusicCommands
     public MusicCommands(
         MusicService music,
         IPluginConfigProvider config,
-        Func<IDiscoInteraction, ulong?>? voiceChannelOf = null)
+        Func<IDiscoInteraction, ulong?>? voiceChannelOf = null,
+        Sso.ILinkStore? links = null)
     {
         _music = music;
         _config = config;
+        _links = links;
         _voiceChannelOf = voiceChannelOf ?? ProductionVoiceChannel;
     }
 
@@ -107,8 +110,22 @@ public sealed class MusicCommands
 
         return RespondAsync(interaction, async () =>
         {
+            // Correlation id (M4.7/#45): attribute to the linked Jellyfin
+            // user when possible; unlinked queues go out unattributed.
+            Guid? requesterUserId = null;
+            if (_links is not null && interaction.Raw?.User is { } rawUser)
+            {
+                var link = await _links
+                    .FindByDiscordUserAsync(rawUser.Id.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture),
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
+                requesterUserId = link?.JellyfinUserId;
+            }
+
             var result = await _music
-                .EnqueueSearchAsync(guildId.Value, voiceChannel.Value, query, CancellationToken.None)
+                .EnqueueSearchAsync(
+                    guildId.Value, voiceChannel.Value, query, CancellationToken.None, requesterUserId)
                 .ConfigureAwait(false);
 
             if (result.Enqueued == 0)

@@ -195,6 +195,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<IFfmpegLocator>(),
             provider.GetRequiredService<IFfmpegLauncher>(),
             provider.GetRequiredService<ILogger<AudioPipeline>>()));
+        // M4.7 scrobbling + reverse bridge (#45).
+        serviceCollection.AddSingleton(static provider => new ScrobbleReporter(
+            provider.GetRequiredService<MediaBrowser.Controller.Session.ISessionManager>(),
+            provider.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<ScrobbleReporter>>()));
         serviceCollection.AddSingleton(static provider => new MusicService(
             provider.GetRequiredService<VoiceConnectionManager>(),
             provider.GetRequiredService<QueueService>(),
@@ -202,10 +208,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<AudioPipeline>(),
             provider.GetRequiredService<IPluginConfigProvider>(),
             provider.GetRequiredService<ILogger<MusicService>>(),
-            provider.GetRequiredService<IVoiceGateway>()));
+            provider.GetRequiredService<IVoiceGateway>(),
+            provider.GetRequiredService<ScrobbleReporter>()));
+        serviceCollection.AddSingleton(static provider => new RemoteControlBridge(
+            provider.GetRequiredService<MediaBrowser.Controller.Session.ISessionManager>(),
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<RemoteControlBridge>>()));
+        serviceCollection.AddHostedService(static provider =>
+            provider.GetRequiredService<RemoteControlBridge>());
         serviceCollection.AddSingleton(static provider => new MusicCommands(
             provider.GetRequiredService<MusicService>(),
-            provider.GetRequiredService<IPluginConfigProvider>()));
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            voiceChannelOf: null,
+            links: provider.GetRequiredService<ILinkStore>()));
 
         // M4.6 utility surface (#44): playlists (JSON, M5 SQLite swap point),
         // idle auto-leave ticker, utility commands.

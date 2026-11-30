@@ -81,6 +81,30 @@ public sealed class QueueTrack
 
     /// <summary>When it was enqueued (ordering/display).</summary>
     public DateTimeOffset EnqueuedAt { get; init; }
+
+    /// <summary>
+    /// Correlation id (M4.7/#45): Jellyfin user GUID of the requester,
+    /// carried end-to-end for scrobbling/attribution. Null = unattributed
+    /// (unlinked requester or MusicAttributeToUser off).
+    /// </summary>
+    public Guid? RequestedByUserId { get; init; }
+
+    /// <summary>Copy with a (different) attributed requester.</summary>
+    /// <param name="userId">Attributed Jellyfin user (null = none).</param>
+    /// <returns>Clone.</returns>
+    public QueueTrack WithRequester(Guid? userId)
+        => new()
+        {
+            ItemId = ItemId,
+            Title = Title,
+            RequestedBy = RequestedBy,
+            Artist = Artist,
+            Album = Album,
+            Duration = Duration,
+            Kind = Kind,
+            EnqueuedAt = EnqueuedAt,
+            RequestedByUserId = userId
+        };
 }
 
 /// <summary>Immutable view of a guild's queue at one instant.</summary>
