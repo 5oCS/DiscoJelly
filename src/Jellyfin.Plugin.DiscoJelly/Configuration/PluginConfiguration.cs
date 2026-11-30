@@ -238,6 +238,10 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// (string: snowflakes exceed 2^53).</summary>
     public string AnnouncementChannelId { get; set; } = string.Empty;
 
+    /// <summary>Default metric for /leaderboard when the option is omitted
+    /// (M5.7/#53): watch|movies|episodes|series.</summary>
+    public string DefaultLeaderboardMetric { get; set; } = "watch";
+
     /// <summary>When true, /leaderboard responses are ephemeral instead
     /// of public (M5.6/#52; personal commands are always ephemeral).</summary>
     public bool LeaderboardEphemeral { get; set; }

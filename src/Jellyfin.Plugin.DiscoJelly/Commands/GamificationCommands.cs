@@ -81,8 +81,8 @@ public sealed class GamificationCommands
             new[]
             {
                 new CommandParameter(
-                    "metric", "watch|movies|episodes|series",
-                    CommandParameterType.String, Required: true),
+                    "metric", "watch|movies|episodes|series (default from config)",
+                    CommandParameterType.String, Required: false),
                 new CommandParameter(
                     "period", "today|week|month|year|all (default all)",
                     CommandParameterType.String, Required: false),
@@ -160,8 +160,16 @@ public sealed class GamificationCommands
             return;
         }
 
-        if (!TryGetOption(interaction, "metric", out var metricRaw)
-            || !TryParseMetric(metricRaw!, out var metric))
+        // Metric omitted -> configured default (M5.7/#53); an explicit but
+        // unknown value still gets the usage error.
+        var metricRaw = _config.Current.DefaultLeaderboardMetric;
+        TryGetOption(interaction, "metric", out var explicitMetric);
+        if (explicitMetric is not null)
+        {
+            metricRaw = explicitMetric;
+        }
+
+        if (!TryParseMetric(metricRaw ?? "watch", out var metric))
         {
             await interaction.RespondAsync(
                 "Usage: /leaderboard metric:watch|movies|episodes|series " +

@@ -234,19 +234,72 @@ def main() -> int:
     if not pid:
         return finish()
 
+    # config page surface (M5.7 / #53)
+    status, ctype, page = http("GET", "/web/ConfigurationPage?name=DiscoJelly")
+    check("config page 200", status == 200 and "text/html" in ctype)
+    for field_id in ("GamificationEnabled", "GamificationRetentionMonths",
+                     "AnnouncementMode", "AnnouncementChannelId",
+                     "DefaultLeaderboardMetric", "LeaderboardEphemeral",
+                     "CustomAchievementsJson", "CustomAchievementsError"):
+        check(f"UI field present: {field_id}", f'id="{field_id}"' in page)
+
     status, _, cfg = http("GET", f"/Plugins/{pid}/Configuration", token=token)
     current = json.loads(cfg) if status == 200 else {}
-    current["GamificationEnabled"] = True
-    current["GamificationRetentionMonths"] = 12
+    custom_json = json.dumps([
+        {"id": "first_watch", "name": "First Watch",
+         "description": "Watch anything", "metric": "watch_ticks", "threshold": 1},
+    ])
+    current.update({
+        "GamificationEnabled": True,
+        "GamificationRetentionMonths": 6,
+        "AnnouncementMode": "log",
+        "AnnouncementChannelId": "123456789012345678",
+        "DefaultLeaderboardMetric": "episodes",
+        "LeaderboardEphemeral": True,
+        "CustomAchievementsJson": custom_json,
+    })
     status, _, _ = http("POST", f"/Plugins/{pid}/Configuration", token=token, body=current)
     check("config save accepted", status in (200, 204), f"HTTP {status}")
 
     status, _, cfg2_text = http("GET", f"/Plugins/{pid}/Configuration", token=token)
     cfg2 = json.loads(cfg2_text) if status == 200 else {}
     check("round-trip GamificationEnabled=True", cfg2.get("GamificationEnabled") is True)
-    check("round-trip GamificationRetentionMonths=12",
-          cfg2.get("GamificationRetentionMonths") == 12,
+    check("round-trip retention months=6",
+          cfg2.get("GamificationRetentionMonths") == 6,
           repr(cfg2.get("GamificationRetentionMonths")))
+    check("round-trip announcement mode=log",
+          cfg2.get("AnnouncementMode") == "log", repr(cfg2.get("AnnouncementMode")))
+    check("round-trip announcement channel (string, no precision loss)",
+          str(cfg2.get("AnnouncementChannelId")) == "123456789012345678",
+          repr(cfg2.get("AnnouncementChannelId")))
+    check("round-trip default metric",
+          cfg2.get("DefaultLeaderboardMetric") == "episodes",
+          repr(cfg2.get("DefaultLeaderboardMetric")))
+    check("round-trip leaderboard ephemeral", cfg2.get("LeaderboardEphemeral") is True)
+    check("round-trip custom achievements JSON",
+          cfg2.get("CustomAchievementsJson") == custom_json,
+          repr(cfg2.get("CustomAchievementsJson"))[:80])
+
+    # shipped validator probe — the exact file config.js imports (#53)
+    validator = REPO_ROOT / "src/Jellyfin.Plugin.DiscoJelly/Web/validateAchievements.js"
+    probe_script = (
+        "import { validateCustomAchievements } from " + json.dumps(str(validator)) + ";"
+        "const bad = validateCustomAchievements('{not json');"
+        "const dup = validateCustomAchievements("
+        "'[{\"id\":\"a\",\"name\":\"A\",\"metric\":\"movies\",\"threshold\":1},"
+        "{\"id\":\"a\",\"name\":\"B\",\"metric\":\"movies\",\"threshold\":1}]');"
+        "const good = validateCustomAchievements("
+        "'[{\"id\":\"a\",\"name\":\"A\",\"metric\":\"binge_days\",\"threshold\":3}]');"
+        "const ok = bad && bad.includes('invalid JSON')"
+        " && dup && dup.includes('Duplicate achievement id')"
+        " && good === null;"
+        "console.log(ok ? 'PROBE_OK' : 'PROBE_FAIL');"
+        "process.exit(ok ? 0 : 1);"
+    )
+    probe = sh(f"node --input-type=module -e {json.dumps(probe_script)}", check_rc=False)
+    check("shipped validator: bad JSON rejected, good accepted (node probe)",
+          probe.returncode == 0 and "PROBE_OK" in probe.stdout,
+          (probe.stdout + probe.stderr).strip()[:200])
 
     # the tracking service reads the flag at host start — restart to pick it up
     print("== restart with gamification enabled ==")
@@ -366,15 +419,10 @@ def main() -> int:
 
     # ---------------------------------------------------------------- achievements (live, #50)
     print("== custom achievement announced exactly once ==")
-    status, _, cfg = http("GET", f"/Plugins/{pid}/Configuration", token=token)
-    current = json.loads(cfg) if status == 200 else {}
-    current["CustomAchievementsJson"] = json.dumps([
-        {"id": "first_watch", "name": "First Watch",
-         "description": "Watch anything", "metric": "watch_ticks", "threshold": 1},
-    ])
-    current["AnnouncementMode"] = "log"  # headless announcement channel
-    status, _, _ = http("POST", f"/Plugins/{pid}/Configuration", token=token, body=current)
-    check("achievement config saved", status in (200, 204), f"HTTP {status}")
+    # custom JSON + announcement mode were configured in the setup phase
+    check("achievement config already active",
+          cfg2.get("AnnouncementMode") == "log"
+          and cfg2.get("CustomAchievementsJson") == custom_json)
 
     # evaluation fires on the stats write at stop — run another playback
     check("playback cycle 2 accepted", fake_playback("cycle2"))

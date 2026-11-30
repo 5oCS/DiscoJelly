@@ -10,6 +10,8 @@
  * /DiscoJelly/api/bot endpoints; the token value is write-only and never
  * rendered back into the page.
  */
+import { validateCustomAchievements } from './validateAchievements.js';
+
 export default function (view) {
     // Must match Plugin.Id in Plugin.cs.
     const pluginId = '08c29809-f890-463d-8f6b-bcfc6a8216b3';
@@ -269,6 +271,39 @@ export default function (view) {
         // Keep as STRING: 19-digit snowflakes exceed Number.MAX_SAFE_INTEGER
         // (M0 lesson — the server accepts numeric strings for ulong).
         config.MusicBridgeGuildId = bridgeGuild || 0;
+
+        // --- Gamification (M5.7 / issue #53) ---
+        const retentionMonths = parseInt(
+            view.querySelector('#GamificationRetentionMonths').value, 10);
+        config.GamificationRetentionMonths =
+            (isNaN(retentionMonths) || retentionMonths < 1 || retentionMonths > 120)
+                ? 12 : retentionMonths;
+        const announceMode = view.querySelector('#AnnouncementMode').value;
+        config.AnnouncementMode =
+            ['dm', 'channel', 'log', 'disabled'].includes(announceMode) ? announceMode : 'dm';
+        const announceChannel = String(
+            view.querySelector('#AnnouncementChannelId').value || '').trim();
+        if (announceChannel && !/^[0-9]+$/.test(announceChannel)) {
+            throw new Error('Announcement channel id must be numeric (Discord snowflake digits only).');
+        }
+        config.AnnouncementChannelId = announceChannel; // STRING (M0 lesson)
+        const defaultMetric = view.querySelector('#DefaultLeaderboardMetric').value;
+        config.DefaultLeaderboardMetric =
+            ['watch', 'movies', 'episodes', 'series'].includes(defaultMetric)
+                ? defaultMetric : 'watch';
+        config.LeaderboardEphemeral = !!view.querySelector('#LeaderboardEphemeral').checked;
+        const customAchievements = String(
+            view.querySelector('#CustomAchievementsJson').value || '').trim();
+        // Validation writes the inline error AND throws, so an invalid
+        // payload is never posted (issue #53).
+        const achievementsError = validateCustomAchievements(customAchievements);
+        view.querySelector('#CustomAchievementsError').textContent = achievementsError || '';
+        view.querySelector('#CustomAchievementsError').style.display =
+            achievementsError ? 'block' : 'none';
+        if (achievementsError) {
+            throw new Error(achievementsError);
+        }
+        config.CustomAchievementsJson = customAchievements;
 
         // BotTokenConfigured / SsoClientSecretConfigured are owned by the
         // SecretStore — never written from this page.
@@ -627,3 +662,14 @@ export default function (view) {
     view.querySelector('#PresenceRedirectCopy').addEventListener('click', onCopyPresenceRedirect);
     view.querySelector('#PresenceOpenLinkPage').addEventListener('click', onOpenPresenceLinkPage);
 }
+
+        // --- Gamification (M5.7 / issue #53) ---
+        view.querySelector('#GamificationRetentionMonths').value =
+            (typeof config.GamificationRetentionMonths === 'number')
+                ? config.GamificationRetentionMonths : 12;
+        view.querySelector('#AnnouncementMode').value = config.AnnouncementMode || 'dm';
+        view.querySelector('#AnnouncementChannelId').value = config.AnnouncementChannelId || '';
+        view.querySelector('#DefaultLeaderboardMetric').value = config.DefaultLeaderboardMetric || 'watch';
+        view.querySelector('#LeaderboardEphemeral').checked = !!config.LeaderboardEphemeral;
+        view.querySelector('#CustomAchievementsJson').value = config.CustomAchievementsJson || '';
+        view.querySelector('#CustomAchievementsError').style.display = 'none';
