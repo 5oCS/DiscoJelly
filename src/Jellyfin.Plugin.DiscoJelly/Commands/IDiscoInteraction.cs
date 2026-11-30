@@ -1,3 +1,5 @@
+using Discord;
+
 using Discord.WebSocket;
 
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
@@ -23,10 +25,32 @@ public interface IDiscoInteraction
     SocketInteraction? Raw { get; }
 
     /// <summary>
+    /// Top-level slash options as sent by the Discord client, keyed by
+    /// option name. Empty when the interaction carries no options (or in
+    /// unit tests, where <see cref="Raw"/> is null — the fake populates this
+    /// directly). Values: string / long / bool per the published parameter
+    /// type.
+    /// </summary>
+    IReadOnlyDictionary<string, object?> Options { get; }
+
+    /// <summary>
     /// Responds to the interaction (first response only).
     /// </summary>
     /// <param name="content">Message body.</param>
     /// <param name="ephemeral">Whether only the invoker sees it.</param>
     /// <returns>Task.</returns>
     Task RespondAsync(string content, bool ephemeral);
+
+    /// <summary>
+    /// Responds with an embed alongside the text (M4.6/#44). Default
+    /// implementation drops the embed (text-only fallback), so simple
+    /// surfaces keep working; <see cref="DiscoInteraction"/> renders the
+    /// real embed.
+    /// </summary>
+    /// <param name="content">Message body.</param>
+    /// <param name="embed">Embed payload.</param>
+    /// <param name="ephemeral">Whether only the invoker sees it.</param>
+    /// <returns>Task.</returns>
+    Task RespondAsync(string content, Discord.Embed embed, bool ephemeral)
+        => RespondAsync(content, ephemeral);
 }

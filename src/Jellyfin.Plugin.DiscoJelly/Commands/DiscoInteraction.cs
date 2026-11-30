@@ -28,6 +28,30 @@ internal sealed class DiscoInteraction : IDiscoInteraction
     public SocketInteraction Raw => _interaction;
 
     /// <inheritdoc />
+    public IReadOnlyDictionary<string, object?> Options
+    {
+        get
+        {
+            if ((_interaction.Data as IApplicationCommandInteractionData)?.Options is not { Count: > 0 } options)
+            {
+                return System.Collections.Immutable.ImmutableDictionary<string, object?>.Empty;
+            }
+
+            var result = new Dictionary<string, object?>(options.Count, StringComparer.Ordinal);
+            foreach (var option in options)
+            {
+                result[option.Name] = option.Value;
+            }
+
+            return result;
+        }
+    }
+
+    /// <inheritdoc />
     public Task RespondAsync(string content, bool ephemeral) =>
         _interaction.RespondAsync(content, ephemeral: ephemeral);
+
+    /// <inheritdoc />
+    public Task RespondAsync(string content, Discord.Embed embed, bool ephemeral) =>
+        _interaction.RespondAsync(content, embed: embed, ephemeral: ephemeral);
 }

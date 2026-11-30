@@ -20,6 +20,9 @@ export default function (view) {
         'SsoEnabled',
         'PresenceEnabled',
         'MusicEnabled',
+        'MusicAutoPlay',
+        'MusicAttributeToUser',
+        'MusicScrobbleEnabled',
         'GamificationEnabled',
         'AccountsEnabled'
     ];
@@ -108,6 +111,20 @@ export default function (view) {
         view.querySelector('#PresenceKindSong').checked = kinds.indexOf('Song') >= 0;
         view.querySelector('#PresenceOptOutUserIds').value =
             (config.PresenceOptOutUserIds || []).join('\n');
+
+        // --- Music (M4) ---
+        view.querySelector('#MusicDjRole').value = config.MusicDjRole || '';
+        view.querySelector('#MusicDefaultVolume').value =
+            (typeof config.MusicDefaultVolume === 'number') ? config.MusicDefaultVolume : 100;
+        view.querySelector('#VoiceIdleSeconds').value =
+            (typeof config.VoiceIdleSeconds === 'number') ? config.VoiceIdleSeconds : 300;
+        view.querySelector('#FfmpegOverridePath').value = config.FfmpegOverridePath || '';
+        view.querySelector('#MusicScrobbleUnlinked').value =
+            config.MusicScrobbleUnlinked === 'service' ? 'service' : 'skip';
+        view.querySelector('#MusicScrobbleServiceUser').value =
+            config.MusicScrobbleServiceUser || '';
+        view.querySelector('#MusicBridgeGuildId').value =
+            config.MusicBridgeGuildId ? String(config.MusicBridgeGuildId) : '';
     }
 
     function renderRoleLibraryMap(map) {
@@ -229,6 +246,29 @@ export default function (view) {
             .filter(function (id) {
                 return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
             });
+
+        // --- Music (M4) ---
+        config.MusicDjRole = String(view.querySelector('#MusicDjRole').value || '').trim();
+        const musicVolume = parseInt(view.querySelector('#MusicDefaultVolume').value, 10);
+        config.MusicDefaultVolume =
+            (isNaN(musicVolume) || musicVolume < 0 || musicVolume > 100) ? 100 : musicVolume;
+        const idleSeconds = parseInt(view.querySelector('#VoiceIdleSeconds').value, 10);
+        config.VoiceIdleSeconds =
+            (isNaN(idleSeconds) || idleSeconds < 30 || idleSeconds > 86400) ? 300 : idleSeconds;
+        config.FfmpegOverridePath =
+            String(view.querySelector('#FfmpegOverridePath').value || '').trim();
+        config.MusicScrobbleUnlinked =
+            view.querySelector('#MusicScrobbleUnlinked').value === 'service' ? 'service' : 'skip';
+        config.MusicScrobbleServiceUser =
+            String(view.querySelector('#MusicScrobbleServiceUser').value || '').trim();
+        const bridgeGuild = String(
+            view.querySelector('#MusicBridgeGuildId').value || '').trim();
+        if (bridgeGuild && !/^[0-9]+$/.test(bridgeGuild)) {
+            throw new Error('Bridge guild id must be numeric (Discord snowflake digits only).');
+        }
+        // Keep as STRING: 19-digit snowflakes exceed Number.MAX_SAFE_INTEGER
+        // (M0 lesson — the server accepts numeric strings for ulong).
+        config.MusicBridgeGuildId = bridgeGuild || 0;
 
         // BotTokenConfigured / SsoClientSecretConfigured are owned by the
         // SecretStore — never written from this page.

@@ -4,6 +4,8 @@ using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
+using Jellyfin.Plugin.DiscoJelly.Music;
+using Jellyfin.Plugin.DiscoJelly.Music.Voice;
 using Jellyfin.Plugin.DiscoJelly.Presence;
 using Jellyfin.Plugin.DiscoJelly.Tracking;
 using Jellyfin.Plugin.DiscoJelly.Security;
@@ -149,6 +151,96 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlaybackTracker>();
         serviceCollection.AddHostedService(static provider =>
             provider.GetRequiredService<PlaybackTracker>());
+
+        // --- M4: Music in voice (issues #39–#46) --------------------------
+
+        // Voice gateway: shares the M1 socket client (same connection the
+        // bot already has) instead of opening a second gateway session.
+        serviceCollection.AddSingleton<IVoiceGateway>(static provider =>
+            new DiscordVoiceGateway(
+                ((DiscordGateway)provider.GetRequiredService<IDiscordGateway>()).SocketClient,
+                provider.GetRequiredService<ILogger<DiscordVoiceGateway>>()));
+
+        // Connection manager: one endpoint per guild, idle auto-leave,
+        // transparent voice-server reconnects. Options are read from config
+        // on every use so dashboard edits apply without a restart.
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var config = provider.GetRequiredService<IPluginConfigProvider>();
+            return new VoiceConnectionManager(
+                provider.GetRequiredService<IVoiceGateway>(),
+                () => new VoiceConnectionManagerOptions
+                {
+                    VoiceIdleSeconds = Math.Clamp(config.Current.VoiceIdleSeconds, 30, 86_400)
+                },
+                logger: provider.GetRequiredService<ILogger<VoiceConnectionManager>>());
+        });
+
+        // M4 music: queue, library resolver, ffmpeg pipeline, orchestrator,
+        // and the slash-command module (#43).
+        serviceCollection.AddSingleton<QueueService>();
+        serviceCollection.AddSingleton<JellyfinMusicResolver>();
+        serviceCollection.AddSingleton<IMusicResolver>(static p => p.GetRequiredService<JellyfinMusicResolver>());
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var config = provider.GetRequiredService<IPluginConfigProvider>();
+            return new FfmpegLocator(
+                overridePath: config.Current.FfmpegOverridePath,
+                exists: null,
+                logger: provider.GetRequiredService<ILogger<FfmpegLocator>>());
+        });
+        serviceCollection.AddSingleton<IFfmpegLocator>(static p => p.GetRequiredService<FfmpegLocator>());
+        serviceCollection.AddSingleton<IFfmpegLauncher, FfmpegLauncher>();
+        serviceCollection.AddSingleton(static provider => new AudioPipeline(
+            provider.GetRequiredService<IFfmpegLocator>(),
+            provider.GetRequiredService<IFfmpegLauncher>(),
+            provider.GetRequiredService<ILogger<AudioPipeline>>()));
+        // M4.7 scrobbling + reverse bridge (#45).
+        serviceCollection.AddSingleton(static provider => new ScrobbleReporter(
+            provider.GetRequiredService<MediaBrowser.Controller.Session.ISessionManager>(),
+            provider.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<ScrobbleReporter>>()));
+        serviceCollection.AddSingleton(static provider => new MusicService(
+            provider.GetRequiredService<VoiceConnectionManager>(),
+            provider.GetRequiredService<QueueService>(),
+            provider.GetRequiredService<IMusicResolver>(),
+            provider.GetRequiredService<AudioPipeline>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<MusicService>>(),
+            provider.GetRequiredService<IVoiceGateway>(),
+            provider.GetRequiredService<ScrobbleReporter>()));
+        serviceCollection.AddSingleton(static provider => new RemoteControlBridge(
+            provider.GetRequiredService<MediaBrowser.Controller.Session.ISessionManager>(),
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetRequiredService<ILogger<RemoteControlBridge>>()));
+        serviceCollection.AddHostedService(static provider =>
+            provider.GetRequiredService<RemoteControlBridge>());
+        serviceCollection.AddSingleton(static provider => new MusicCommands(
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            voiceChannelOf: null,
+            links: provider.GetRequiredService<ILinkStore>()));
+
+        // M4.6 utility surface (#44): playlists (JSON, M5 SQLite swap point),
+        // idle auto-leave ticker, utility commands.
+        serviceCollection.AddSingleton(static provider =>
+        {
+            var paths = provider.GetRequiredService<MediaBrowser.Common.Configuration.IApplicationPaths>();
+            var dir = Path.Combine(paths.DataPath, "DiscoJelly");
+            return new PlaylistStore(
+                Path.Combine(dir, "playlists.json"),
+                provider.GetRequiredService<ILogger<PlaylistStore>>());
+        });
+        serviceCollection.AddSingleton(static provider => new MusicUtilityCommands(
+            provider.GetRequiredService<MusicService>(),
+            provider.GetRequiredService<PlaylistStore>(),
+            provider.GetRequiredService<ILinkStore>(),
+            provider.GetRequiredService<IDiscordGateway>(),
+            provider.GetRequiredService<IFfmpegLocator>(),
+            provider.GetRequiredService<CommandRegistry>()));
+        serviceCollection.AddHostedService<VoiceIdleTicker>();
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would

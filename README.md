@@ -7,13 +7,13 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512bd4?logo=dotnet&logoColor=white)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-> **Status: pre-alpha — M0 scaffold, M1 bot core, M2 Discord SSO, and M3 Rich Presence are shipped**; M4–M7 (music, gamification, accounts, release) are planned. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
+> **Status: pre-alpha — M0 scaffold, M1 bot core, M2 Discord SSO, M3 Rich Presence, and M4 music in voice are shipped**; M5–M7 (gamification, accounts, release) are planned. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
 
 ## Feature matrix
 
 | # | Feature | Milestone | Status | Issue |
 |---|---------|-----------|--------|-------|
-| 1 | Discord bot for music streaming in voice calls | M4 | planned | [#6](https://github.com/5oCS/DiscoJelly/issues/6) |
+| 1 | Discord bot for music streaming in voice calls | M4 | shipped | [#6](https://github.com/5oCS/DiscoJelly/issues/6) |
 | 2 | Discord Rich Presence (what's playing, per-user privacy) | M3 | shipped | [#5](https://github.com/5oCS/DiscoJelly/issues/5) |
 | 3 | Discord SSO login (OAuth2 + PKCE, role-based access) | M2 | shipped | [#4](https://github.com/5oCS/DiscoJelly/issues/4) |
 | 4 | Leaderboards & achievements | M5 | planned | [#7](https://github.com/5oCS/DiscoJelly/issues/7) |
@@ -68,6 +68,66 @@ ratings, library names, other-user data, or server name ever leave the plugin.
    `/Items/{id}/Images/Primary` tokenless from it (loopback is rejected at save).
 3. Clear delay (0–3600 s) controls how long an activity survives a stop; unlink always
    clears instantly.
+
+## Music (M4)
+
+Play Jellyfin's own audio in Discord voice channels, in-process:
+**Jellyfin item → ffmpeg → Opus → Discord voice** via Discord.Net's voice stack.
+
+### Requirements
+
+- **ffmpeg** — auto-detected (`/usr/lib/jellyfin-ffmpeg/ffmpeg` in the
+  official container, then distro paths, then `PATH`); override in the
+  dashboard (Music section).
+- **libsodium + libopus** — Discord voice natives; `libopus.so` and
+  `libsodium.so` must resolve (Jellyfin's container ships libopus but NOT
+  libsodium — install/deploy steps in [docs/voice-natives.md](docs/voice-natives.md)).
+- The bot's Discord application **token** (M1) and the guild in the
+  **allowlist** (M1).
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `/discojelly-play query:…` | Search the library and queue the first hits (auto-starts when idle) |
+| `/discojelly-pause` / `/discojelly-resume` | Pause / resume (backpressure — no restart) |
+| `/discojelly-skip` | Skip the current track |
+| `/discojelly-stop` | Stop playback **and leave** the channel (queue kept) |
+| `/discojelly-queue` | Show now-playing + next tracks |
+| `/discojelly-remove position:` | Drop one queued track (1-based) |
+| `/discojelly-move from: to:` | Reorder the queue |
+| `/discojelly-shuffle` | Fisher-Yates shuffle of the upcoming queue |
+| `/discojelly-summon` | Join (or move to) your voice channel |
+| `/discojelly-disconnect clear:` | Leave the voice channel (optionally wipe the queue) |
+| `/discojelly-random` | Queue a random library item |
+| `/discojelly-volume percent:` | Set volume 0-100 (live transcode restart) |
+| `/discojelly-playlist action:save\|load\|list name:…` | Named playlists (JSON file; survives restarts) |
+| `/discojelly-playliked` | Queue your Jellyfin favorites (requires the M2 account link) |
+| `/discojelly-nowplaying` / `/discojelly-status` | Now-playing + voice info |
+| `/discojelly-bot-status` | Latency, voice, queue depth, ffmpeg health (embed) |
+| `/discojelly-help` | Every command, generated live from the registry (embed) |
+
+DJ gate: `DJ role` (config) — empty means any allowlisted member may
+skip/stop/remove/move/shuffle; non-empty requires the role (or Manage Server).
+
+### Behavior decisions (documented per the issues)
+
+- **Duplicates are allowed** in the queue — remove by position instead.
+- **Stop keeps the queue**; a later `/play` resumes where the party left
+  off. `/disconnect clear:true` wipes it. Queue state is **in-memory** —
+  a plugin restart loses the queue (known limitation; persistence is a
+  post-M4 option).
+- **Idle auto-leave**: no track + (empty channel or idle window elapsed,
+  default 300 s) → the bot leaves voice.
+- **Bridge**: `POST /DiscoJelly/api/music/enqueue {itemId}` (Jellyfin-auth)
+  drops the item into the caller's guild queue when their Discord account
+  is linked; the caller is then *remote-controlling*: Jellyfin-side
+  pause/resume map onto the Discord queue and Jellyfin-side stop **skips**
+  the current track (full stop stays Discord-side).
+- **Scrobbling**: bot playback is reported into the caller's Jellyfin
+  session (resume points / future stats), attributed via the linked
+  requester (`MusicAttributeToUser`). Unlinked requesters: **skip**
+  (default) or a configured **service** user — see `MusicScrobbleUnlinked`.
 
 ## Development
 

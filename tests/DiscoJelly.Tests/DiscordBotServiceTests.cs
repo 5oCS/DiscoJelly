@@ -158,7 +158,7 @@ public sealed class DiscordBotServiceTests
 
         Assert.Equal(1, h.Gateway.LoginCalls);
         Assert.Equal("token-A", h.Gateway.LastLoginToken);
-        Assert.Equal(6, h.Registry.Count);
+        Assert.Equal(5, h.Registry.Count); // music placeholder now real commands
 
         var published = Assert.Single(h.Gateway.GlobalPublishes);
         Assert.Contains("discojelly-ping", published);
