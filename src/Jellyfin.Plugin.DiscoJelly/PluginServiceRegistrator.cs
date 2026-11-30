@@ -1,3 +1,4 @@
+using MediaBrowser.Controller.Library;
 using Jellyfin.Plugin.DiscoJelly.Api;
 using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Bot;
@@ -77,16 +78,27 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // short-lived and single-use).
         serviceCollection.AddSingleton<OAuthStateStore>();
         serviceCollection.AddSingleton<SsoHandoffStore>();
-        serviceCollection.AddSingleton<LinkCodeStore>();
-
-        // Jellyfin ↔ Discord account links (persisted JSON in the plugin
-        // data directory; the M6 schema replaces the file format).
+        // Jellyfin ↔ Discord account links (M6.1/#54: SQLite account_links
+        // with one-time import of the legacy sso-links.json file).
         serviceCollection.AddSingleton<ILinkStore>(static provider =>
-            new LinkStore(
-                provider.GetRequiredService<ILogger<LinkStore>>(),
+            new SqliteLinkStore(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
                 static () => Plugin.Instance?.DataFolderPath
                              ?? throw new InvalidOperationException(
-                                 "DiscoJelly plugin instance is not initialized yet")));
+                                 "DiscoJelly plugin instance is not initialized yet"),
+                provider.GetRequiredService<ILogger<SqliteLinkStore>>()));
+
+        // Account linking: issue/claim/unlink with audit + presence +
+        // role cascade (M6.1/#54).
+        serviceCollection.AddSingleton(static provider =>
+            new AccountLinkService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<ILinkStore>(),
+                provider.GetRequiredService<Presence.IPresenceLinkStore>(),
+                provider.GetRequiredService<IRoleSyncService>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<Audit.AuditLog>(),
+                provider.GetRequiredService<IPluginConfigProvider>()));
 
         // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
         // the only host is discord.com, endpoints are absolute, and
@@ -100,8 +112,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<IRoleSyncService, RoleSyncService>();
 
-        // /admin-link command; handed to the bot service (optional ctor
-        // parameter) so M1 tests keep constructing it unchanged.
+        // linkcode/linkclaim commands (M6.1/#54); handed to the bot
+        // service (optional ctor parameter) so M1 tests keep constructing
+        // it unchanged.
         serviceCollection.AddSingleton<SsoCommands>();
 
         // Authentication provider: registered as IAuthenticationProvider so
@@ -253,6 +266,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             return new DiscoJellyDatabase(Path.Combine(plugin.DataFolderPath, "discojelly.db"));
         });
         serviceCollection.AddSingleton<DiscoJellyMigrator>();
+        serviceCollection.AddSingleton(static provider => new Audit.AuditLog(
+            provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Audit.AuditLog>>()));
         serviceCollection.AddHostedService<DatabaseStartupService>();
 
         // M5 gamification (#50): achievements evaluate on every stats write,

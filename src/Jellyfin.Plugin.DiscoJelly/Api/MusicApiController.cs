@@ -97,7 +97,7 @@ public sealed class MusicApiController : ControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
-                error = "Discord account not linked — run /discojelly-admin-link in Discord first."
+                error = "Discord account not linked — ask an admin for /discojelly-linkcode, then run /discojelly-linkclaim."
             });
         }
 

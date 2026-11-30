@@ -214,7 +214,7 @@ public sealed class MusicUtilityCommands
         {
             // Covers both "identity unavailable" and "never linked" — the
             // remediation is identical.
-            return ("Link your Jellyfin account first (`/discojelly-admin-link`), then try again.", true);
+            return ("Link your Jellyfin account first (admin: `/discojelly-linkcode`, you: `/discojelly-linkclaim`), then try again.", true);
         }
 
         var channel = _voiceChannelOf(i);

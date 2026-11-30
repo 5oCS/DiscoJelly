@@ -39,7 +39,6 @@ public class DiscordAuthController : ControllerBase
     private readonly IDiscordOAuthService _discord;
     private readonly SsoHandoffStore _handoffs;
     private readonly ILinkStore _links;
-    private readonly LinkCodeStore _linkCodes;
     private readonly ISecretStore _secrets;
     private readonly IPluginConfigProvider _config;
     private readonly ISessionManager _sessions;
@@ -53,7 +52,6 @@ public class DiscordAuthController : ControllerBase
         IDiscordOAuthService discord,
         SsoHandoffStore handoffs,
         ILinkStore links,
-        LinkCodeStore linkCodes,
         ISecretStore secrets,
         IPluginConfigProvider config,
         ISessionManager sessions,
@@ -65,7 +63,6 @@ public class DiscordAuthController : ControllerBase
         _discord = discord;
         _handoffs = handoffs;
         _links = links;
-        _linkCodes = linkCodes;
         _secrets = secrets;
         _config = config;
         _sessions = sessions;
@@ -99,16 +96,7 @@ public class DiscordAuthController : ControllerBase
     /// <param name="Username">Authenticated username.</param>
     public record HandoffResponse(string AccessToken, Guid UserId, string Username);
 
-    /// <summary>Request body for redeeming a Discord /admin-link code.</summary>
-    /// <param name="Code">Six-digit code shown in Discord.</param>
-    public record LinkRequest(string Code);
-
-    /// <summary>Result of an account-link attempt.</summary>
-    /// <param name="Linked">Whether the link was created.</param>
-    /// <param name="DiscordUsername">Discord username now bound.</param>
-    public record LinkResponse(bool Linked, string DiscordUsername);
-
-    /// <summary>
+        /// <summary>
     /// Mints a state + PKCE pair and returns the Discord authorization URL
     /// for the browser to navigate to.
     /// </summary>
@@ -414,65 +402,6 @@ public class DiscordAuthController : ControllerBase
         }
 
         return new HandoffResponse(handoff.AccessToken, handoff.UserId, handoff.Username);
-    }
-
-    /// <summary>
-    /// Binds the CALLING logged-in Jellyfin user to the Discord identity
-    /// that minted the supplied /admin-link code (M2, issues #26/#30).
-    /// </summary>
-    /// <param name="request">Code from Discord.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Link result.</returns>
-    [HttpPost("Link")]
-    [Authorize]
-    [ProducesResponseType(typeof(LinkResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<LinkResponse>> Link([FromBody] LinkRequest request, CancellationToken ct)
-    {
-        var userIdClaim = User.FindFirst("Jellyfin-UserId")?.Value;
-        if (!Guid.TryParse(userIdClaim, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        var code = _linkCodes.Redeem(request.Code);
-        if (code is null)
-        {
-            return BadRequest(new { error = "That link code is invalid or expired." });
-        }
-
-        var user = _users.GetUserById(userId);
-        if (user is null)
-        {
-            return NotFound(new { error = "Jellyfin user no longer exists." });
-        }
-
-        var existing = await _links.FindByDiscordUserAsync(code.DiscordId, ct).ConfigureAwait(false);
-        if (existing is not null && existing.JellyfinUserId != userId)
-        {
-            return Conflict(new { error = "That Discord account is already linked to a different Jellyfin user." });
-        }
-
-        await _links.LinkAsync(
-            userId,
-            code.DiscordId,
-            code.DiscordUsername,
-            user.AuthenticationProviderId,
-            ct).ConfigureAwait(false);
-
-        if (_config.Current.SsoOnlyForLinked &&
-            !string.Equals(user.AuthenticationProviderId, ProviderId, StringComparison.Ordinal))
-        {
-            user.AuthenticationProviderId = ProviderId;
-            await _users.UpdateUserAsync(user).ConfigureAwait(false);
-        }
-
-        _logger.LogInformation(
-            "Linked Jellyfin user {User} to Discord {DiscordId} via admin code.",
-            user.Username,
-            code.DiscordId);
-        return new LinkResponse(Linked: true, code.DiscordUsername);
     }
 
     /// <summary>
