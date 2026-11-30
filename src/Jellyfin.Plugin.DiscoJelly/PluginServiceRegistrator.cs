@@ -263,6 +263,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<AchievementService>();
         serviceCollection.AddSingleton<IAchievementUnlockSink>(
             provider => provider.GetRequiredService<AchievementService>());
+        serviceCollection.AddSingleton<IGamificationUsers, LibraryUsers>();
+        serviceCollection.AddSingleton<LeaderboardService>();
         serviceCollection.AddSingleton<PlaybackSessionStore>();
         serviceCollection.AddHostedService<PlaybackTrackingService>();
 
