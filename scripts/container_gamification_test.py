@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""M5.3 end-to-end verification for DiscoJelly (issue #49).
+
+Runs against a fresh jellyfin/jellyfin:12 container with the packaged
+release zip and proves the event -> session -> stats pipeline live:
+
+  * plugin loads; migrations run at start (log line, schema_version=1)
+  * GamificationEnabled round-trips through the plugin config API
+    (the tracking service reads it at host start, so the container is
+    restarted after enabling — config persists in the state dir)
+  * a real library item is created (generated mp4 + virtual folder)
+  * client-style playback reports (POST /Sessions/Playing[/Progress|/Stopped])
+    fire Jellyfin's in-proc ISessionManager events, which the tracking
+    service must turn into:
+      - one closed playback_sessions row (counted_ticks = honest total)
+      - one playback_stats row (play_count=1, total_ticks=the credit)
+  * log health: Tracking start/stop lines, no exceptions
+
+Usage (repo root, after a Release build):
+    python3 scripts/manifest.py --output dist/manifest.json
+    python3 scripts/package.py
+    python3 scripts/container_gamification_test.py
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+BASE = "http://localhost:18100"
+CONTAINER = "dj-m5"
+STATE = Path.home() / ".hermes/cache/scratch/dj-m5"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+_zip_candidates = sorted((REPO_ROOT / "dist").glob("DiscoJelly-*.zip"))
+if not _zip_candidates:
+    sys.exit("error: no dist/DiscoJelly-*.zip — run scripts/manifest.py + scripts/package.py first")
+ZIP = _zip_candidates[-1]
+
+ADMIN_USER = "admin"
+ADMIN_PASS = "M5-Container-Test-Pw!"  # throwaway, generated for this test
+
+# Fake playback: start(0) -> progress(2s) -> progress(4s) -> stop, each >= 2s
+# apart so the wall-clock guard accepts every sample. Jellyfin ALSO advances
+# the session position server-side (~1/s heartbeat), so the honest counted
+# total lands between the last explicit report (4 s) and the wall time the
+# session actually ran (~6.3 s). Exactness is unit-covered with a fake
+# clock; live asserts the physical bounds + cross-table consistency.
+MIN_TICKS = 40_000_000   # 4 s — every explicit progress report credited
+MAX_TICKS = 70_000_000   # 7 s — never more than the session's wall life
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def sh(cmd: str, check_rc: bool = True) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if check_rc and r.returncode != 0:
+        raise RuntimeError(f"command failed ({r.returncode}): {cmd}\n{r.stdout}\n{r.stderr}")
+    return r
+
+
+def http(method: str, path: str, token: str | None = None, body: dict | None = None,
+         media_browser: bool = True) -> tuple[int, str, str]:
+    """Returns (status, content_type, body_text)."""
+    url = BASE + path
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    if media_browser:
+        parts = ['Client="M5Test"', 'Device="curl"', 'DeviceId="m5test"', 'Version="1.0.0"']
+        if token:
+            parts.insert(0, f'Token="{token}"')
+        req.add_header("Authorization", "MediaBrowser " + ", ".join(parts))
+    elif token:
+        req.add_header("X-Emby-Token", token)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Content-Type", ""), e.read().decode(errors="replace")
+    except OSError as e:
+        return 0, "", str(e)
+
+
+def wait_ready(timeout: int = 120) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            status, _, _ = http("GET", "/System/Info/Public")
+            if status == 200:
+                return True
+        except OSError:
+            pass
+        time.sleep(1.5)
+    return False
+
+
+def wait_for(pred, timeout: int = 30, interval: float = 0.5):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        value = pred()
+        if value:
+            return value
+        time.sleep(interval)
+    return None
+
+
+def docker_logs(since: int | None = None) -> str:
+    flag = f"--since {since}" if since is not None else ""
+    return sh(f"docker logs {flag} {CONTAINER} 2>&1", check_rc=False).stdout
+
+
+def db_path() -> Path:
+    return STATE / "config" / "plugins" / "Jellyfin.Plugin.DiscoJelly" / "discojelly.db"
+
+
+def db_query(sql: str, params: tuple = ()) -> list[tuple]:
+    """Read the plugin DB from the host mount (WAL tolerates the writer)."""
+    conn = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=10)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+def finish() -> int:
+    failed = [r for r in results if not r[1]]
+    print(f"\n== M5 live suite: {len(results) - len(failed)}/{len(results)} passed ==")
+    for name, _, detail in failed:
+        print(f"  FAILED: {name} — {detail}")
+    if failed:
+        logs = docker_logs()
+        excerpt = [ln for ln in logs.splitlines()
+                   if re.search(r"(?i)error|exception|DatabaseStartup|tracking|FATAL", ln)]
+        print("  -- log excerpt --")
+        for ln in excerpt[-15:]:
+            print(f"    {ln[:200]}")
+    sh(f"docker rm -f {CONTAINER} 2>/dev/null || true", check_rc=False)
+    return 1 if failed else 0
+
+
+def main() -> int:
+    # ---------------------------------------------------------------- setup
+    print("== setup ==")
+    sh(f"docker rm -f {CONTAINER} 2>/dev/null || true")
+    if STATE.exists():
+        sh(f"docker run --rm -v {STATE}:/statedir --entrypoint /bin/sh "
+           f"jellyfin/jellyfin:12 -c 'rm -rf /statedir/config /statedir/cache /statedir/media' || true",
+           check_rc=False)
+    (STATE / "config" / "plugins" / "DiscoJelly").mkdir(parents=True)
+    (STATE / "media").mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(ZIP) as zf:
+        zf.extractall(STATE / "config" / "plugins" / "DiscoJelly")
+    print(f"  extracted {ZIP.name}")
+
+    # a real playable item: 10 s test clip, encoded with jellyfin-ffmpeg
+    gen = sh(f"docker run --rm -v {STATE}/media:/out --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "
+             f"jellyfin/jellyfin:12 -y -f lavfi -i testsrc=duration=10:size=320x240:rate=10 "
+             f"-pix_fmt yuv420p -c:v libx264 -preset ultrafast /out/test.mp4",
+             check_rc=False)
+    if gen.returncode != 0:
+        check("media generated", False, gen.stderr[-200:])
+        return finish()
+    check("media generated", (STATE / "media" / "test.mp4").exists())
+
+    sh(f"docker run -d --name {CONTAINER} -p 18100:8096 "
+       f"-v {STATE}/config:/config -v {STATE}/cache:/cache -v {STATE}/media:/media:ro jellyfin/jellyfin:12")
+    if not wait_ready():
+        check("server ready", False, "timeout waiting for /System/Info/Public")
+        return finish()
+
+    # ---------------------------------------------------------------- wizard + auth
+    print("== wizard + auth ==")
+    wizard_ready = wait_for(lambda: http("GET", "/Startup/User")[0] == 200, timeout=90)
+    if not wizard_ready:
+        check("startup API ready", False, "GET /Startup/User never reached 200")
+        return finish()
+    http("GET", "/Startup/User")  # initializes the user manager (M0 lesson)
+
+    status = None
+    for _ in range(10):
+        status, _, _ = http("POST", "/Startup/User",
+                            body={"Name": ADMIN_USER, "Password": ADMIN_PASS})
+        if status not in (503,):
+            break
+        time.sleep(2)
+    check("wizard POST", status in (204, 200), f"HTTP {status}")
+
+    status, _, text = http("POST", "/Users/AuthenticateByName",
+                           body={"Username": ADMIN_USER, "Pw": ADMIN_PASS})
+    auth = json.loads(text) if status == 200 else {}
+    token = auth.get("AccessToken")
+    admin_id = (auth.get("User") or {}).get("Id")
+    check("admin authenticate", status == 200 and bool(token),
+          f"HTTP {status}" + " token acquired" if token else f" {text[:120]}")
+    if not token:
+        return finish()
+
+    # ---------------------------------------------------------------- plugin + migrations
+    print("== plugin load + migrations ==")
+    loaded = wait_for(lambda: "Loaded plugin: DiscoJelly" in docker_logs(), timeout=30)
+    check("plugin loads from release zip", bool(loaded))
+    logs0 = docker_logs()
+    check("migration applied at start (log line)",
+          "DatabaseStartupService" in logs0 and "applied 1 migration" in logs0)
+    check("plugin DB exists with v1 schema",
+          db_query("SELECT COUNT(*) FROM schema_version WHERE version = 1") == [(1,)])
+    check("no load-time exceptions",
+          not re.search(r"Unhandled exception|FileNotFoundException|TypeLoadException", logs0))
+
+    # ---------------------------------------------------------------- enable gamification
+    print("== config: GamificationEnabled ==")
+    status, _, plugins_text = http("GET", "/Plugins", token=token)
+    pid = None
+    if status == 200:
+        for plugin in json.loads(plugins_text):
+            if plugin.get("Name") == "DiscoJelly":
+                pid = plugin.get("Id")
+                break
+    check("plugin id resolved", bool(pid), str(pid))
+    if not pid:
+        return finish()
+
+    status, _, cfg = http("GET", f"/Plugins/{pid}/Configuration", token=token)
+    current = json.loads(cfg) if status == 200 else {}
+    current["GamificationEnabled"] = True
+    current["GamificationRetentionMonths"] = 12
+    status, _, _ = http("POST", f"/Plugins/{pid}/Configuration", token=token, body=current)
+    check("config save accepted", status in (200, 204), f"HTTP {status}")
+
+    status, _, cfg2_text = http("GET", f"/Plugins/{pid}/Configuration", token=token)
+    cfg2 = json.loads(cfg2_text) if status == 200 else {}
+    check("round-trip GamificationEnabled=True", cfg2.get("GamificationEnabled") is True)
+    check("round-trip GamificationRetentionMonths=12",
+          cfg2.get("GamificationRetentionMonths") == 12,
+          repr(cfg2.get("GamificationRetentionMonths")))
+
+    # the tracking service reads the flag at host start — restart to pick it up
+    print("== restart with gamification enabled ==")
+    restart_ts = int(time.time())
+    sh(f"docker restart {CONTAINER}")
+    if not wait_ready(timeout=180):
+        check("server ready after restart", False, "timeout")
+        return finish()
+    wait_for(lambda: "Loaded plugin: DiscoJelly" in docker_logs(since=restart_ts),
+             timeout=60, interval=1)
+    time.sleep(3)  # let hosted services start
+    logs1 = docker_logs(since=restart_ts)
+    check("tracking service active after restart",
+          "Playback tracking active" in logs1,
+          logs1[-400:] if "Playback tracking active" not in logs1 else "")
+    check("tracking NOT disabled after restart",
+          "gamification tracking is disabled" not in logs1)
+    check("migration idempotent on restart (up to date)",
+          "up to date" in logs1,
+          [ln for ln in logs1.splitlines() if "DatabaseStartup" in ln][-1:]
+          if "up to date" not in logs1 else "")
+
+    # ---------------------------------------------------------------- library item
+    print("== library item ==")
+    status, body = 0, ""
+    for attempt in range(5):  # server may still be settling after restart
+        status, _, body = http(
+            "POST",
+            "/Library/VirtualFolders?name=M5Test&paths=/media&collectionType=movies"
+            "&refreshLibrary=true",
+            token=token)
+        if status in (200, 204):
+            break
+        if status in (400, 404, 405):  # fall back to the body form
+            status, _, body = http("POST", "/Library/VirtualFolders", token=token,
+                                   body={"Name": "M5Test", "Locations": ["/media"]})
+            if status in (200, 204):
+                break
+        time.sleep(3)
+    check("virtual folder created", status in (200, 204), f"HTTP {status} {body[:150]}")
+
+    def first_item():
+        st, _, txt = http("GET", f"/Users/{admin_id}/Items?Recursive=true", token=token)
+        if st != 200:
+            return None
+        items = json.loads(txt).get("Items") or []
+        return items[0] if items else None
+
+    item = wait_for(first_item, timeout=90, interval=2)
+    check("library scanned an item", item is not None)
+    if not item:
+        return finish()
+    item_id = item["Id"]
+    print(f"  item: {item.get('Name')} ({item_id})")
+
+    # ---------------------------------------------------------------- fake playback
+    print("== playback reports (client-style) ==")
+    playback = {
+        "ItemId": item_id,
+        "MediaSourceId": item_id,
+        "CanSeek": True,
+        "IsPaused": False,
+        "IsMuted": False,
+        "PlayMethod": "DirectPlay",
+        "RepeatMode": "RepeatNone",
+    }
+
+    status, _, text = http("POST", "/Sessions/Playing", token=token,
+                           body={**playback, "PositionTicks": 0})
+    check("report start accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+
+    time.sleep(2.2)
+    status, _, text = http("POST", "/Sessions/Playing/Progress", token=token,
+                           body={**playback, "PositionTicks": 20_000_000})
+    check("report progress 2s accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+
+    time.sleep(2.2)
+    status, _, text = http("POST", "/Sessions/Playing/Progress", token=token,
+                           body={**playback, "PositionTicks": 40_000_000})
+    check("report progress 4s accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+
+    time.sleep(1.2)
+    status, _, text = http("POST", "/Sessions/Playing/Stopped", token=token,
+                           body={**playback, "PositionTicks": 40_000_000})
+    check("report stop accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+
+    # ---------------------------------------------------------------- assertions
+    print("== stats row in SQLite ==")
+    stopped = wait_for(
+        lambda: "Tracking stop" in docker_logs(), timeout=20, interval=1)
+    check("Tracking start/stop logged (Information level)", bool(stopped))
+
+    sessions = wait_for(
+        lambda: (lambda rows: rows if rows and rows[0][0] > 0 else None)(
+            db_query("SELECT COUNT(*), COUNT(ended_at), COALESCE(SUM(counted_ticks), 0) "
+                     "FROM playback_sessions")),
+        timeout=15, interval=1)
+    total_rows, closed_rows, counted = sessions[0] if sessions else (0, 0, 0)
+    check("one closed playback_sessions row",
+          total_rows == 1 and closed_rows == 1, f"rows={total_rows} closed={closed_rows}")
+    check("counted_ticks within physical bounds (4s..7s)",
+          counted is not None and MIN_TICKS <= counted <= MAX_TICKS,
+          f"counted={counted}")
+
+    stats = db_query(
+        "SELECT play_count, total_ticks FROM playback_stats")
+    check("one playback_stats row", len(stats) == 1, repr(stats))
+    if stats:
+        play_count, total_ticks = stats[0]
+        check("play_count == 1", play_count == 1, str(play_count))
+        check("stats total_ticks matches session counted (consistency)",
+              total_ticks == counted, f"stats={total_ticks} session={counted}")
+        check("stats total_ticks within physical bounds",
+              MIN_TICKS <= total_ticks <= MAX_TICKS, str(total_ticks))
+
+    # ---------------------------------------------------------------- log health
+    print("== log health ==")
+    logs = docker_logs()
+    check("no unexpected load/runtime exceptions",
+          not re.search(r"Unhandled exception|FileNotFoundException|TypeLoadException|StackOverflow", logs))
+    tracking_errors = re.findall(r"(?im)^.*error.*(tracking|playback_stats|achievement).*", logs)
+    check("no tracking-related ERROR lines", len(tracking_errors) == 0,
+          tracking_errors[0][:120] if tracking_errors else "")
+
+    return finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

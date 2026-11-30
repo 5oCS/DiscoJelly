@@ -230,6 +230,9 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// <summary>Enable leaderboards and achievements (M5).</summary>
     public bool GamificationEnabled { get; set; }
 
+    /// <summary>Months of playback_sessions rows to keep; stats are lifetime and never pruned (M5, #49).</summary>
+    public int GamificationRetentionMonths { get; set; } = 12;
+
     /// <summary>Enable account linking and onboarding (M6).</summary>
     public bool AccountsEnabled { get; set; }
 

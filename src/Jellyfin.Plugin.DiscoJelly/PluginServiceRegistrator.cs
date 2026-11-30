@@ -4,6 +4,7 @@ using Jellyfin.Plugin.DiscoJelly.Bot;
 using Jellyfin.Plugin.DiscoJelly.Commands;
 using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Data;
+using Jellyfin.Plugin.DiscoJelly.Gamification;
 using Jellyfin.Plugin.DiscoJelly.Middleware;
 using Jellyfin.Plugin.DiscoJelly.Music;
 using Jellyfin.Plugin.DiscoJelly.Music.Voice;
@@ -253,6 +254,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         });
         serviceCollection.AddSingleton<DiscoJellyMigrator>();
         serviceCollection.AddHostedService<DatabaseStartupService>();
+        serviceCollection.AddSingleton<PlaybackSessionStore>();
+        serviceCollection.AddHostedService<PlaybackTrackingService>();
 
         // NOTE: Controllers are intentionally NOT registered. Jellyfin calls
         // AddControllersAsServices(); a shared singleton controller would
