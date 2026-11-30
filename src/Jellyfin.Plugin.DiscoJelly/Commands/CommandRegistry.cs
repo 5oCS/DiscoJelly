@@ -98,7 +98,13 @@ public sealed class CommandRegistry
         // GuildOnly: only allowlisted guilds (DMs refused).
         // Global: allowed everywhere, including DMs — the allowlist then
         // only controls where commands are *published*, not who may run them.
-        var allowed = config.CommandScope == CommandScope.Global
+        // Onboarding review buttons arrive from DMs (no guild context);
+        // their authorization is the owner-role guard inside the handler,
+        // so the guild-scope gate must not swallow them (M6.3/#56).
+        var isReviewButton = interaction.CommandName
+            .StartsWith("dj-onb-", StringComparison.Ordinal);
+        var allowed = isReviewButton
+                      || config.CommandScope == CommandScope.Global
                       || (interaction.GuildId is { } guildId && config.GuildAllowlist.Contains(guildId));
 
         if (!allowed)

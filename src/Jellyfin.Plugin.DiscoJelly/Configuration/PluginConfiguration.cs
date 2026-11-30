@@ -258,6 +258,22 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// than this are purged at plugin start. Default 365; bounded 1–3650.</summary>
     public int AuditRetentionDays { get; set; } = 365;
 
+    /// <summary>Discord role ids allowed to approve/reject onboarding
+    /// requests (M6, issue #56). Empty = nobody (fail closed).</summary>
+    public List<string> OnboardingOwnerRoleIds { get; set; } = new();
+
+    /// <summary>Channel that receives the review embed when DMs to the
+    /// owner roles fail (M6, issue #56). Optional.</summary>
+    public string OnboardingReviewChannelId { get; set; } = string.Empty;
+
+    /// <summary>Hours before a pending onboarding request auto-expires
+    /// (M6, issue #56). Default 48; bounded 1–720.</summary>
+    public int RequestExpiryHours { get; set; } = 48;
+
+    /// <summary>Hours a rejected requester must wait before re-requesting
+    /// (M6, issue #56). Default 24; 0 disables the cooldown; bounded 0–720.</summary>
+    public int OnboardingCooldownHours { get; set; } = 24;
+
     /// <summary>Optional external base URL of this Jellyfin server (e.g.
     /// https://jellyfin.example), used to build absolute links that Discord
     /// commands hand out (M6.2 set-password links). When empty, commands
@@ -363,6 +379,40 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "AuditRetentionDays must be between 1 and 3650.",
                 new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- Onboarding (M6.3/#56) ---
+        for (var i = 0; i < OnboardingOwnerRoleIds.Count; i++)
+        {
+            var roleId = OnboardingOwnerRoleIds[i];
+            if (roleId.Length == 0 || !roleId.All(char.IsAsciiDigit))
+            {
+                yield return new ValidationResult(
+                    $"OnboardingOwnerRoleIds[{i}] must be a non-zero Discord snowflake (digits only).",
+                    new[] { nameof(OnboardingOwnerRoleIds) });
+            }
+        }
+
+        if (!string.IsNullOrEmpty(OnboardingReviewChannelId) &&
+            !OnboardingReviewChannelId.All(char.IsAsciiDigit))
+        {
+            yield return new ValidationResult(
+                "OnboardingReviewChannelId must be a Discord snowflake (digits only).",
+                new[] { nameof(OnboardingReviewChannelId) });
+        }
+
+        if (RequestExpiryHours is < 1 or > 720)
+        {
+            yield return new ValidationResult(
+                "RequestExpiryHours must be between 1 and 720.",
+                new[] { nameof(RequestExpiryHours) });
+        }
+
+        if (OnboardingCooldownHours is < 0 or > 720)
+        {
+            yield return new ValidationResult(
+                "OnboardingCooldownHours must be between 0 and 720.",
+                new[] { nameof(OnboardingCooldownHours) });
         }
 
         // --- External links (M6.2/#55) ---

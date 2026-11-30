@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS onboarding_requests (
     request_id      TEXT NOT NULL PRIMARY KEY,
     discord_id      TEXT NOT NULL,
     discord_username TEXT NOT NULL DEFAULT '',
+    -- Guild the request came from: DM button clicks carry no guild
+    -- context, so the clicker's roles are resolved against this (M6.3).
+    guild_id        TEXT,
     state           TEXT NOT NULL,
     created_at      TEXT NOT NULL,
     decided_at      TEXT,
@@ -55,6 +58,15 @@ CREATE TABLE IF NOT EXISTS onboarding_requests (
     reason          TEXT,
     cooldown_until  TEXT
 );
+-- Button clicks arrive with a fixed custom id, so the review message id
+-- is the routing key back to its request (M6.3/#56).
+CREATE TABLE IF NOT EXISTS onboarding_review_messages (
+    message_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_review_msgs_request
+    ON onboarding_review_messages(request_id);
+
 CREATE INDEX IF NOT EXISTS ix_onboarding_discord ON onboarding_requests(discord_id);
 CREATE INDEX IF NOT EXISTS ix_onboarding_state ON onboarding_requests(state);
 

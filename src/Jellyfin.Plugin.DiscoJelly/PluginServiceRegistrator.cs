@@ -110,6 +110,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<ISessionManager>(),
                 provider.GetRequiredService<Audit.AuditLog>()));
 
+        // Onboarding: Discord-native request/approve flow (M6.3/#56).
+        serviceCollection.AddSingleton<Onboarding.IOnboardingDelivery, Bot.OnboardingDelivery>();
+        serviceCollection.AddSingleton(static provider =>
+            new Onboarding.OnboardingService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<ILinkStore>(),
+                provider.GetRequiredService<IRoleSyncService>(),
+                provider.GetRequiredService<PasswordTicketService>(),
+                provider.GetRequiredService<Audit.AuditLog>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<Onboarding.IOnboardingDelivery>()));
+        serviceCollection.AddSingleton<Commands.OnboardingCommands>();
+
         // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
         // the only host is discord.com, endpoints are absolute, and
         // SocketsHttpHandler handles connection pooling + DNS refresh.

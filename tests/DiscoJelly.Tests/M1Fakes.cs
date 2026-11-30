@@ -145,6 +145,42 @@ internal sealed class FakeGateway : IDiscordGateway
         return Task.CompletedTask;
     }
 
+    public List<(string UserId, string Content, string[] ButtonIds)> ButtonDms { get; } = new();
+
+    public List<(string ChannelId, string Content, string[] ButtonIds)> ButtonChannels { get; } = new();
+
+    /// <summary>When set, button DMs return this id (null = closed DM).</summary>
+    public string? NextButtonDmId { get; set; } = "dm-msg-1";
+
+    /// <summary>Role ids returned by GetMemberRolesAsync / GetUserIdsWithRoleAsync.</summary>
+    public List<string> RoleMembers { get; } = new();
+
+    public List<string> MemberRoles { get; } = new();
+
+    public Task<string?> SendDirectMessageWithButtonsAsync(
+        string discordUserId, string content,
+        IReadOnlyList<ComponentButton> buttons, CancellationToken ct)
+    {
+        ButtonDms.Add((discordUserId, content, buttons.Select(b => b.CustomId).ToArray()));
+        return Task.FromResult(NextButtonDmId);
+    }
+
+    public Task<string?> SendChannelMessageWithButtonsAsync(
+        string channelId, string content,
+        IReadOnlyList<ComponentButton> buttons, CancellationToken ct)
+    {
+        ButtonChannels.Add((channelId, content, buttons.Select(b => b.CustomId).ToArray()));
+        return Task.FromResult<string?>("chan-msg-1");
+    }
+
+    public Task<IReadOnlyList<string>> GetUserIdsWithRoleAsync(
+        string guildId, string roleId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>(RoleMembers.ToList());
+
+    public Task<IReadOnlyList<string>> GetMemberRolesAsync(
+        string guildId, string userId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>(MemberRoles.ToList());
+
     public event Action<IDiscoInteraction>? InteractionReceived;
 
     public Task LoginAsync(string token, CancellationToken ct)
