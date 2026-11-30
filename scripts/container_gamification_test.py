@@ -314,24 +314,26 @@ def main() -> int:
         "RepeatMode": "RepeatNone",
     }
 
-    status, _, text = http("POST", "/Sessions/Playing", token=token,
-                           body={**playback, "PositionTicks": 0})
-    check("report start accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+    def fake_playback(label: str) -> bool:
+        """One start/progress/progress/stop cycle with guard-friendly gaps."""
+        ok = True
+        for method, path, ticks, delay in (
+            ("POST", "/Sessions/Playing", 0, 0.0),
+            ("POST", "/Sessions/Playing/Progress", 20_000_000, 2.2),
+            ("POST", "/Sessions/Playing/Progress", 40_000_000, 2.2),
+            ("POST", "/Sessions/Playing/Stopped", 40_000_000, 1.2),
+        ):
+            if delay:
+                time.sleep(delay)
+            status, _, text = http(method, path, token=token,
+                                   body={**playback, "PositionTicks": ticks})
+            if status not in (200, 204):
+                ok = False
+                check(f"{label}: {path} accepted", False,
+                      f"HTTP {status} {text[:120]}")
+        return ok
 
-    time.sleep(2.2)
-    status, _, text = http("POST", "/Sessions/Playing/Progress", token=token,
-                           body={**playback, "PositionTicks": 20_000_000})
-    check("report progress 2s accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
-
-    time.sleep(2.2)
-    status, _, text = http("POST", "/Sessions/Playing/Progress", token=token,
-                           body={**playback, "PositionTicks": 40_000_000})
-    check("report progress 4s accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
-
-    time.sleep(1.2)
-    status, _, text = http("POST", "/Sessions/Playing/Stopped", token=token,
-                           body={**playback, "PositionTicks": 40_000_000})
-    check("report stop accepted", status in (200, 204), f"HTTP {status} {text[:120]}")
+    check("playback cycle 1 accepted", fake_playback("cycle1"))
 
     # ---------------------------------------------------------------- assertions
     print("== stats row in SQLite ==")
@@ -361,6 +363,47 @@ def main() -> int:
               total_ticks == counted, f"stats={total_ticks} session={counted}")
         check("stats total_ticks within physical bounds",
               MIN_TICKS <= total_ticks <= MAX_TICKS, str(total_ticks))
+
+    # ---------------------------------------------------------------- achievements (live, #50)
+    print("== custom achievement announced exactly once ==")
+    status, _, cfg = http("GET", f"/Plugins/{pid}/Configuration", token=token)
+    current = json.loads(cfg) if status == 200 else {}
+    current["CustomAchievementsJson"] = json.dumps([
+        {"id": "first_watch", "name": "First Watch",
+         "description": "Watch anything", "metric": "watch_ticks", "threshold": 1},
+    ])
+    current["AnnouncementMode"] = "log"  # headless announcement channel
+    status, _, _ = http("POST", f"/Plugins/{pid}/Configuration", token=token, body=current)
+    check("achievement config saved", status in (200, 204), f"HTTP {status}")
+
+    # evaluation fires on the stats write at stop — run another playback
+    check("playback cycle 2 accepted", fake_playback("cycle2"))
+    unlocked = wait_for(
+        lambda: (lambda rows: rows if rows and rows[0][0] == 1 else None)(
+            db_query("SELECT COUNT(*) FROM achievement_unlocks "
+                     "WHERE achievement_id = 'first_watch'")),
+        timeout=20, interval=1)
+    check("custom achievement unlocked in ledger",
+          bool(unlocked), repr(unlocked))
+
+    def announce_count() -> int:
+        # announcer line only: "Achievement unlocked: first_watch (First Watch) …"
+        # (the evaluator logs its own "Achievement unlocked: first_watch by …")
+        return docker_logs().count("Achievement unlocked: first_watch (First Watch)")
+
+    first_count = wait_for(lambda: announce_count() or None, timeout=15, interval=1)
+    check("announced exactly once after unlock", first_count == 1,
+          f"count={first_count}")
+
+    # a later stats write must not announce again (PK + ledger skip)
+    check("playback cycle 3 accepted", fake_playback("cycle3"))
+    time.sleep(4)
+    final_count = announce_count()
+    check("still announced exactly once after more stats writes",
+          final_count == 1, f"count={final_count}")
+    still = db_query(
+        "SELECT COUNT(*) FROM achievement_unlocks WHERE achievement_id = 'first_watch'")
+    check("ledger still has exactly one unlock row", still == [(1,)], repr(still))
 
     # ---------------------------------------------------------------- log health
     print("== log health ==")

@@ -111,6 +111,37 @@ internal sealed class FakeGateway : IDiscordGateway
 
     public List<string[]> GlobalPublishes { get; } = new();
 
+    public List<(string UserId, string Content)> DirectMessages { get; } = new();
+
+    public List<(string ChannelId, string Content)> ChannelMessages { get; } = new();
+
+    /// <summary>Throw once on the next send (announcement-failure tests).</summary>
+    public bool FailNextSend { get; set; }
+
+    public Task SendDirectMessageAsync(string discordUserId, string content, CancellationToken ct)
+    {
+        if (FailNextSend)
+        {
+            FailNextSend = false;
+            throw new InvalidOperationException("simulated gateway failure");
+        }
+
+        DirectMessages.Add((discordUserId, content));
+        return Task.CompletedTask;
+    }
+
+    public Task SendChannelMessageAsync(string channelId, string content, CancellationToken ct)
+    {
+        if (FailNextSend)
+        {
+            FailNextSend = false;
+            throw new InvalidOperationException("simulated gateway failure");
+        }
+
+        ChannelMessages.Add((channelId, content));
+        return Task.CompletedTask;
+    }
+
     public event Action<IDiscoInteraction>? InteractionReceived;
 
     public Task LoginAsync(string token, CancellationToken ct)

@@ -186,6 +186,51 @@ public sealed class DiscordGateway : IDiscordGateway
         await guild.BulkOverwriteApplicationCommandAsync(properties).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task SendDirectMessageAsync(
+        string discordUserId,
+        string content,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(discordUserId, out var userId))
+        {
+            throw new ArgumentException(
+                $"Discord user id '{discordUserId}' is not a snowflake",
+                nameof(discordUserId));
+        }
+
+        var user = _client.GetUser(userId) as IUser
+                   ?? await _client.Rest.GetUserAsync(userId).ConfigureAwait(false)
+                   ?? throw new InvalidOperationException(
+                       $"Discord user {userId} not found");
+        var channel = await user.CreateDMChannelAsync().ConfigureAwait(false);
+        await channel.SendMessageAsync(content).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task SendChannelMessageAsync(
+        string channelId,
+        string content,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(channelId, out var id))
+        {
+            throw new ArgumentException(
+                $"Discord channel id '{channelId}' is not a snowflake",
+                nameof(channelId));
+        }
+
+        if (await _client.GetChannelAsync(id).ConfigureAwait(false) is not IMessageChannel channel)
+        {
+            throw new InvalidOperationException(
+                $"Channel {channelId} is not reachable by the bot");
+        }
+
+        await channel.SendMessageAsync(content).ConfigureAwait(false);
+    }
+
     private static ApplicationCommandProperties[] BuildProperties(IReadOnlyList<CommandDefinition> commands)
     {
         var properties = new ApplicationCommandProperties[commands.Count];

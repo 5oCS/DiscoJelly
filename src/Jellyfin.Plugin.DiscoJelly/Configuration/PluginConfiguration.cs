@@ -230,6 +230,19 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// <summary>Enable leaderboards and achievements (M5).</summary>
     public bool GamificationEnabled { get; set; }
 
+    /// <summary>How achievement unlocks are announced (M5, issue #50):
+    /// dm (default) | channel | log | disabled.</summary>
+    public string AnnouncementMode { get; set; } = "dm";
+
+    /// <summary>Discord channel snowflake for AnnouncementMode=channel
+    /// (string: snowflakes exceed 2^53).</summary>
+    public string AnnouncementChannelId { get; set; } = string.Empty;
+
+    /// <summary>Custom achievement definitions as a JSON array
+    /// <c>[{"id":..,"name":..,"description":..,"metric":..,"threshold":..}]</c>
+    /// merged over the shipped seeds by id (M5, issue #50).</summary>
+    public string CustomAchievementsJson { get; set; } = string.Empty;
+
     /// <summary>Months of playback_sessions rows to keep; stats are lifetime and never pruned (M5, #49).</summary>
     public int GamificationRetentionMonths { get; set; } = 12;
 

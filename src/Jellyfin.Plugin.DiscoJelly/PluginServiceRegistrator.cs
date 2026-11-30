@@ -254,6 +254,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         });
         serviceCollection.AddSingleton<DiscoJellyMigrator>();
         serviceCollection.AddHostedService<DatabaseStartupService>();
+
+        // M5 gamification (#50): achievements evaluate on every stats write,
+        // so the service is the tracking hook's IAchievementUnlockSink.
+        serviceCollection.AddSingleton<AchievementStore>();
+        serviceCollection.AddSingleton<IGamificationItemInfo, LibraryItemInfo>();
+        serviceCollection.AddSingleton<AchievementAnnouncer>();
+        serviceCollection.AddSingleton<AchievementService>();
+        serviceCollection.AddSingleton<IAchievementUnlockSink>(
+            provider => provider.GetRequiredService<AchievementService>());
         serviceCollection.AddSingleton<PlaybackSessionStore>();
         serviceCollection.AddHostedService<PlaybackTrackingService>();
 

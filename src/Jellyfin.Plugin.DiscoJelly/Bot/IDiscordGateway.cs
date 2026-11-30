@@ -81,4 +81,26 @@ public interface IDiscordGateway
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Task.</returns>
     Task OverwriteGuildCommandsAsync(ulong guildId, IReadOnlyList<CommandDefinition> commands, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a direct message to a Discord user (achievement announcements,
+    /// issue #50). Throws when the gateway is not connected or the user
+    /// cannot be reached — callers treat failure as non-fatal.
+    /// </summary>
+    /// <param name="discordUserId">Discord user snowflake as string.</param>
+    /// <param name="content">Message content (markdown).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Task.</returns>
+    Task SendDirectMessageAsync(string discordUserId, string content, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a message to a Discord channel (achievement announcements in
+    /// channel mode, issue #50). Throws when unreachable — non-fatal for
+    /// callers.
+    /// </summary>
+    /// <param name="channelId">Discord channel snowflake as string.</param>
+    /// <param name="content">Message content (markdown).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Task.</returns>
+    Task SendChannelMessageAsync(string channelId, string content, CancellationToken ct);
 }
