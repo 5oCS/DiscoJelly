@@ -1,4 +1,5 @@
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
 using Jellyfin.Plugin.DiscoJelly.Api;
 using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Bot;
@@ -99,6 +100,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<IUserManager>(),
                 provider.GetRequiredService<Audit.AuditLog>(),
                 provider.GetRequiredService<IPluginConfigProvider>()));
+
+        // One-time password tickets for the embedded set-password page
+        // (M6.2/#55).
+        serviceCollection.AddSingleton(static provider =>
+            new PasswordTicketService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<ISessionManager>(),
+                provider.GetRequiredService<Audit.AuditLog>()));
 
         // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
         // the only host is discord.com, endpoints are absolute, and

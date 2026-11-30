@@ -241,6 +241,11 @@ public sealed class AccountLinkService
     /// roles (honouring <c>RevokeOnRoleLoss</c>). Returns whether a link
     /// existed.
     /// </summary>
+    /// <summary>Link lookup for command surfaces (self-service flows).</summary>
+    public Task<LinkEntry?> FindByDiscordUserAsync(
+        string discordId, CancellationToken cancellationToken = default)
+        => _links.FindByDiscordUserAsync(discordId, cancellationToken);
+
     public async Task<bool> UnlinkAsync(
         Guid jellyfinUserId,
         string actor,

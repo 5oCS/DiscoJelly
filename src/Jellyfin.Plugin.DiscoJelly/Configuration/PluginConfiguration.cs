@@ -258,6 +258,12 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// than this are purged at plugin start. Default 365; bounded 1–3650.</summary>
     public int AuditRetentionDays { get; set; } = 365;
 
+    /// <summary>Optional external base URL of this Jellyfin server (e.g.
+    /// https://jellyfin.example), used to build absolute links that Discord
+    /// commands hand out (M6.2 set-password links). When empty, commands
+    /// emit relative paths the user prefixes themselves.</summary>
+    public string? PublicBaseUrl { get; set; }
+
     /// <summary>Enable account linking and onboarding (M6).</summary>
     public bool AccountsEnabled { get; set; }
 
@@ -357,6 +363,16 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "AuditRetentionDays must be between 1 and 3650.",
                 new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- External links (M6.2/#55) ---
+        if (!string.IsNullOrWhiteSpace(PublicBaseUrl) &&
+            !PublicBaseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !PublicBaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "PublicBaseUrl must start with http:// or https://.",
+                new[] { nameof(PublicBaseUrl) });
         }
 
         // --- Presence (M3.8/#38) ---

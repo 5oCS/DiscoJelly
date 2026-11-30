@@ -44,7 +44,10 @@ public class DiscordAuthController : ControllerBase
     private readonly ISessionManager _sessions;
     private readonly IUserManager _users;
     private readonly IRoleSyncService _roleSync;
+    private readonly PasswordTicketService _tickets;
     private readonly ILogger<DiscordAuthController> _logger;
+
+    private const int MinPasswordLength = 8;
 
     /// <summary>Initializes a new instance of the <see cref="DiscordAuthController"/> class.</summary>
     public DiscordAuthController(
@@ -57,6 +60,7 @@ public class DiscordAuthController : ControllerBase
         ISessionManager sessions,
         IUserManager users,
         IRoleSyncService roleSync,
+        PasswordTicketService tickets,
         ILogger<DiscordAuthController> logger)
     {
         _states = states;
@@ -68,6 +72,7 @@ public class DiscordAuthController : ControllerBase
         _sessions = sessions;
         _users = users;
         _roleSync = roleSync;
+        _tickets = tickets;
         _logger = logger;
     }
 
@@ -420,6 +425,118 @@ public class DiscordAuthController : ControllerBase
     [HttpGet("Health")]
     [AllowAnonymous]
     public ActionResult Health() => Ok(new { ok = true });
+
+    /// <summary>Embedded set-password page (M6.2, #55).</summary>
+    [HttpGet("PasswordPage")]
+    [AllowAnonymous]
+    public async Task<ActionResult> SetPasswordPage(
+        [FromQuery] string? token, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(token))
+        {
+            try
+            {
+                await _tickets.PeekAsync(token, cancellationToken).ConfigureAwait(false);
+                return Html(PasswordPage.Render(token, null));
+            }
+            catch (KeyNotFoundException)
+            {
+                // fall through to the uniform error view
+            }
+        }
+
+        return Html(PasswordPage.Render(
+            null, PasswordTicketService.InvalidTicketMessage));
+    }
+
+    /// <summary>
+    /// Applies a ticketed password change. Every ticket failure returns the
+    /// same message (anti-enumeration); weak passwords count toward the
+    /// five-attempt lockout.
+    /// </summary>
+    [HttpPost("Password")]
+    [AllowAnonymous]
+    public async Task<ActionResult> SetPassword(
+        [FromBody] PasswordSetRequest? request, CancellationToken cancellationToken)
+    {
+        if (request is null || string.IsNullOrEmpty(request.Token))
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+
+        try
+        {
+            await _tickets.PeekAsync(request.Token, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+
+        if (string.IsNullOrEmpty(request.Password) ||
+            request.Password.Length < MinPasswordLength)
+        {
+            try
+            {
+                await _tickets.RecordAttemptAsync(request.Token, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                // raced out from under us — uniform response below
+            }
+
+            return BadRequest(new
+            {
+                ok = false,
+                error = $"Password must be at least {MinPasswordLength} characters."
+            });
+        }
+
+        if (request.Password != request.ConfirmPassword)
+        {
+            return BadRequest(new { ok = false, error = "Passwords do not match." });
+        }
+
+        try
+        {
+            await _tickets.SetPasswordAsync(
+                request.Token, request.Password, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Password set failed after ticket consumption.");
+            return BadRequest(new
+            {
+                ok = false,
+                error = "The password could not be set. Request a new link."
+            });
+        }
+
+        return Ok(new { ok = true });
+    }
+
+    /// <summary>Request body for POST /Sso/Password.</summary>
+    public sealed record PasswordSetRequest(
+        string Token, string Password, string ConfirmPassword);
 
     private string BuildRedirectUri() => BuildBaseUrl() + "/DiscordAuth/Callback";
 

@@ -30,13 +30,27 @@ public sealed class DiscordAuthControllerTests
         public ISessionManager Sessions { get; } = Substitute.For<ISessionManager>();
         public IUserManager Users { get; } = Substitute.For<IUserManager>();
         public IRoleSyncService RoleSync { get; } = Substitute.For<IRoleSyncService>();
+        public PasswordTicketService Tickets { get; }
         public DiscordAuthController Controller { get; }
+
+        private readonly string _dir = Path.Combine(
+            Path.GetTempPath(), "dj-harness-" + Guid.NewGuid().ToString("N"));
+        private readonly Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyDatabase _db;
 
         public Harness()
         {
+            Directory.CreateDirectory(_dir);
+            _db = new Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyDatabase(
+                Path.Combine(_dir, "harness.db"));
+            new Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyMigrator(_db).Migrate();
+            Tickets = new PasswordTicketService(
+                _db, Users, Sessions,
+                new Jellyfin.Plugin.DiscoJelly.Audit.AuditLog(
+                    _db, Config, null, NullLogger<Jellyfin.Plugin.DiscoJelly.Audit.AuditLog>.Instance));
+
             Controller = new DiscordAuthController(
                 States, Discord, Handoffs, Links, Secrets, Config,
-                Sessions, Users, RoleSync,
+                Sessions, Users, RoleSync, Tickets,
                 NullLogger<DiscordAuthController>.Instance)
             {
                 ControllerContext = new ControllerContext

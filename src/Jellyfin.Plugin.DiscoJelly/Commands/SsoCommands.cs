@@ -1,5 +1,6 @@
 using Discord.WebSocket;
 using MediaBrowser.Controller.Library;
+using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Sso;
 
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
@@ -16,14 +17,24 @@ public sealed class SsoCommands
 {
     private readonly AccountLinkService _links;
     private readonly IUserManager _users;
+    private readonly PasswordTicketService _tickets;
+    private readonly IPluginConfigProvider _config;
 
     /// <summary>Initializes a new instance of the <see cref="SsoCommands"/> class.</summary>
-    public SsoCommands(AccountLinkService links, IUserManager users)
+    public SsoCommands(
+        AccountLinkService links,
+        IUserManager users,
+        PasswordTicketService tickets,
+        IPluginConfigProvider config)
     {
         ArgumentNullException.ThrowIfNull(links);
         ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(tickets);
+        ArgumentNullException.ThrowIfNull(config);
         _links = links;
         _users = users;
+        _tickets = tickets;
+        _config = config;
     }
 
     /// <summary>Registers account-link commands.</summary>
@@ -33,7 +44,7 @@ public sealed class SsoCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "linkcode",
+            "discojelly-linkcode",
             "Issue a one-time code linking a Jellyfin user to Discord (admin)",
             HandleIssueAsync,
             new[]
@@ -46,7 +57,7 @@ public sealed class SsoCommands
             }));
 
         registry.Register(new CommandDefinition(
-            "linkclaim",
+            "discojelly-linkclaim",
             "Claim a link code to connect your Discord account to Jellyfin",
             HandleClaimAsync,
             new[]
@@ -56,6 +67,17 @@ public sealed class SsoCommands
                     "The one-time code you received",
                     CommandParameterType.String,
                     Required: true),
+            }));
+
+        registry.Register(new CommandDefinition(
+            "discojelly-password",
+            "Get a link to set your Jellyfin password (admin: pass a username)",
+            HandlePasswordAsync,
+            new[]
+            {
+                new CommandParameter(
+                    "user", "Jellyfin username (admin only; omit for yourself)",
+                    CommandParameterType.String, Required: false),
             }));
     }
 
@@ -163,5 +185,97 @@ public sealed class SsoCommands
         {
             await interaction.RespondAsync(ex.Message, ephemeral: true).ConfigureAwait(false);
         }
+    }
+    private async Task HandlePasswordAsync(IDiscoInteraction interaction)
+    {
+        var raw = interaction.Raw;
+        if (raw?.User is null)
+        {
+            await interaction.RespondAsync(
+                "Could not resolve your Discord identity.",
+                ephemeral: true).ConfigureAwait(false);
+            return;
+        }
+
+        var username = interaction.Options.TryGetValue("user", out var v)
+            ? v as string
+            : null;
+        Jellyfin.Database.Implementations.Entities.User? user;
+        string actor;
+
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            var discordId = raw.User.Id.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            var link = await _links.FindByDiscordUserAsync(
+                discordId, CancellationToken.None).ConfigureAwait(false);
+            if (link is null)
+            {
+                await interaction.RespondAsync(
+                    "Your Discord account is not linked to a Jellyfin user. " +
+                    "Ask an admin for `/discojelly-linkcode` first.",
+                    ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            user = _users.GetUserById(link.JellyfinUserId);
+            if (user is null)
+            {
+                await interaction.RespondAsync(
+                    "The linked Jellyfin account no longer exists.",
+                    ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            actor = "discord:" + discordId;
+        }
+        else
+        {
+            var guildUser = raw.User as SocketGuildUser;
+            if (guildUser is null || !guildUser.GuildPermissions.ManageGuild)
+            {
+                await interaction.RespondAsync(
+                    "This command requires the **Manage Server** permission.",
+                    ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            user = _users.GetUserByName(username.Trim());
+            if (user is null)
+            {
+                await interaction.RespondAsync(
+                    "No Jellyfin user named `" + username.Trim() + "`.",
+                    ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            actor = "discord:" + guildUser.Id.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var token = await _tickets.IssueAsync(
+            user!.Id, actor, revokeSessions: true, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        var path = "/Sso/PasswordPage?token=" +
+                   Uri.EscapeDataString(token);
+        var baseUrl = (_config.Current.PublicBaseUrl ?? string.Empty)
+            .TrimEnd('/');
+        var url = baseUrl.Length > 0
+            ? baseUrl + path
+            : path;
+
+        var reply = "Set-password link for **" + user!.Username + "**:\n" +
+                    url + "\n" +
+                    "Valid 30 minutes, works once, and revokes the user's " +
+                    "other sessions.";
+        if (baseUrl.Length == 0)
+        {
+            reply += "\n(No PublicBaseUrl configured — prefix this path " +
+                     "with your Jellyfin server URL.)";
+        }
+
+        await interaction.RespondAsync(reply, ephemeral: true)
+            .ConfigureAwait(false);
     }
 }
