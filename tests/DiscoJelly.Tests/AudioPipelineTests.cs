@@ -90,10 +90,14 @@ public sealed class AudioPipelineTests
     [Fact]
     public void Locator_BrokenOverride_FallsBackToKnownPaths()
     {
+        // Platform-neutral: any candidate that is not the broken override
+        // matches (KnownPaths differs on Windows — CI lesson).
         var locator = new FfmpegLocator(
             overridePath: "/broken/ffmpeg",
-            exists: p => p == "/usr/bin/ffmpeg");
-        Assert.Equal("/usr/bin/ffmpeg", locator.ResolveFfmpeg());
+            exists: p => !p.Contains("broken") && p.Contains("ffmpeg"));
+        var resolved = locator.ResolveFfmpeg();
+        Assert.NotEqual("/broken/ffmpeg", resolved);
+        Assert.Contains("ffmpeg", resolved, StringComparison.Ordinal);
     }
 
     [Fact]
