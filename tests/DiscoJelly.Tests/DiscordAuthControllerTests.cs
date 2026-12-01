@@ -25,19 +25,32 @@ public sealed class DiscordAuthControllerTests
         public FakeSecretStore Secrets { get; } = new();
         public OAuthStateStore States { get; } = new(NullLogger<OAuthStateStore>.Instance);
         public SsoHandoffStore Handoffs { get; } = new();
-        public LinkCodeStore LinkCodes { get; } = new(NullLogger<LinkCodeStore>.Instance);
         public ILinkStore Links { get; } = Substitute.For<ILinkStore>();
         public IDiscordOAuthService Discord { get; } = Substitute.For<IDiscordOAuthService>();
         public ISessionManager Sessions { get; } = Substitute.For<ISessionManager>();
         public IUserManager Users { get; } = Substitute.For<IUserManager>();
         public IRoleSyncService RoleSync { get; } = Substitute.For<IRoleSyncService>();
+        public PasswordTicketService Tickets { get; }
         public DiscordAuthController Controller { get; }
+
+        private readonly string _dir = Path.Combine(
+            Path.GetTempPath(), "dj-harness-" + Guid.NewGuid().ToString("N"));
+        private readonly Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyDatabase _db;
 
         public Harness()
         {
+            Directory.CreateDirectory(_dir);
+            _db = new Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyDatabase(
+                Path.Combine(_dir, "harness.db"));
+            new Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyMigrator(_db).Migrate();
+            Tickets = new PasswordTicketService(
+                _db, Config, Users, Sessions,
+                new Jellyfin.Plugin.DiscoJelly.Audit.AuditLog(
+                    _db, Config, null, NullLogger<Jellyfin.Plugin.DiscoJelly.Audit.AuditLog>.Instance));
+
             Controller = new DiscordAuthController(
-                States, Discord, Handoffs, Links, LinkCodes, Secrets, Config,
-                Sessions, Users, RoleSync,
+                States, Discord, Handoffs, Links, Secrets, Config,
+                Sessions, Users, RoleSync, Tickets,
                 NullLogger<DiscordAuthController>.Instance)
             {
                 ControllerContext = new ControllerContext
@@ -420,84 +433,6 @@ public sealed class DiscordAuthControllerTests
         Assert.Equal("tok", payload.AccessToken);
         Assert.Equal(userId, payload.UserId);
         Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<ObjectResult>(second.Result).StatusCode);
-    }
-
-    // --- Link (config page) ---------------------------------------------
-
-    [Fact]
-    public async Task Link_NoUserIdClaim_Returns401()
-    {
-        var h = new Harness();
-
-        var result = await h.Controller.Link(
-            new DiscordAuthController.LinkRequest("123456"), CancellationToken.None);
-
-        Assert.IsType<UnauthorizedResult>(result.Result);
-    }
-
-    [Fact]
-    public async Task Link_UnknownCode_Returns400()
-    {
-        var h = new Harness();
-        h.Controller.ControllerContext.HttpContext.User = Principal(Guid.NewGuid());
-
-        var result = await h.Controller.Link(
-            new DiscordAuthController.LinkRequest("000000"), CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result.Result);
-    }
-
-    [Fact]
-    public async Task Link_HappyPath_BindsCaller_AndReturnsUsername()
-    {
-        var h = new Harness();
-        var callerId = Guid.NewGuid();
-        h.Controller.ControllerContext.HttpContext.User = Principal(callerId);
-        var caller = new User(
-            "malachi",
-            "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
-            "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider");
-        h.Users.GetUserById(callerId).Returns(caller);
-        h.Links.FindByDiscordUserAsync(DiscordUserId, Arg.Any<CancellationToken>())
-            .Returns((LinkEntry?)null);
-        var code = h.LinkCodes.Issue(DiscordUserId, "malachi");
-
-        var result = await h.Controller.Link(
-            new DiscordAuthController.LinkRequest(code.Code), CancellationToken.None);
-
-        var payload = Assert.IsType<DiscordAuthController.LinkResponse>(result.Value);
-        Assert.True(payload.Linked);
-        Assert.Equal("malachi", payload.DiscordUsername);
-        await h.Links.Received(1).LinkAsync(
-            callerId, DiscordUserId, "malachi",
-            Arg.Any<string?>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Link_DiscordAlreadyBoundElsewhere_Returns409()
-    {
-        var h = new Harness();
-        var callerId = Guid.NewGuid();
-        h.Controller.ControllerContext.HttpContext.User = Principal(callerId);
-        var caller = new User("malachi", "P", "R");
-        h.Users.GetUserById(callerId).Returns(caller);
-        h.Links.FindByDiscordUserAsync(DiscordUserId, Arg.Any<CancellationToken>())
-            .Returns(new LinkEntry
-            {
-                JellyfinUserId = Guid.NewGuid(), // someone else
-                DiscordId = DiscordUserId,
-                DiscordUsername = "other",
-                OriginalProviderId = null,
-                LinkedAt = DateTimeOffset.UtcNow
-            });
-        var code = h.LinkCodes.Issue(DiscordUserId, "malachi");
-
-        var result = await h.Controller.Link(
-            new DiscordAuthController.LinkRequest(code.Code), CancellationToken.None);
-
-        Assert.IsType<ConflictObjectResult>(result.Result);
-        await h.Links.DidNotReceiveWithAnyArgs()
-            .LinkAsync(default, default!, default!, default, default);
     }
 
     // --- static endpoints ------------------------------------------------

@@ -27,6 +27,9 @@ public class SsoApiController : ControllerBase
     private readonly ISecretStore _secrets;
     private readonly IPluginConfigProvider _config;
     private readonly IDiscordOAuthService _discord;
+    private readonly Health.HealthMonitoringService _health;
+    private readonly Sso.PasswordTicketService _tickets;
+    private readonly MediaBrowser.Controller.Library.IUserManager _users;
     private readonly ILogger<SsoApiController> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SsoApiController"/> class.</summary>
@@ -34,17 +37,51 @@ public class SsoApiController : ControllerBase
         ISecretStore secrets,
         IPluginConfigProvider config,
         IDiscordOAuthService discord,
+        Health.HealthMonitoringService health,
+        Sso.PasswordTicketService tickets,
+        MediaBrowser.Controller.Library.IUserManager users,
         ILogger<SsoApiController> logger)
     {
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(discord);
+        ArgumentNullException.ThrowIfNull(health);
+        ArgumentNullException.ThrowIfNull(tickets);
+        ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(logger);
         _secrets = secrets;
         _config = config;
         _discord = discord;
+        _health = health;
+        _tickets = tickets;
+        _users = users;
         _logger = logger;
     }
+
+    /// <summary>Admin-triggered password ticket result.</summary>
+    /// <param name="Username">Jellyfin user the ticket is for.</param>
+    /// <param name="SetPasswordUrl">Absolute URL of the embedded page.</param>
+    public record PasswordIssueResponse(string Username, string SetPasswordUrl);
+
+    /// <summary>Admin-triggered password ticket request.</summary>
+    /// <param name="Username">Jellyfin username.</param>
+    /// <param name="RevokeSessions">Overrides the config default when set.</param>
+    public record PasswordIssueRequest(string Username, bool? RevokeSessions);
+
+    /// <summary>One probe row for the config-page health panel.</summary>
+    /// <param name="Name">Probe name.</param>
+    /// <param name="Status">healthy|degraded|error|disabled.</param>
+    /// <param name="Detail">Human-readable detail.</param>
+    /// <param name="CheckedAt">ISO-8601 probe time.</param>
+    public record HealthProbeDto(
+        string Name, string Status, string? Detail, string CheckedAt);
+
+    /// <summary>Full health snapshot for the config page (M6.4/#57).</summary>
+    /// <param name="Worst">Most severe status across probes.</param>
+    /// <param name="CheckedAt">ISO-8601 snapshot time.</param>
+    /// <param name="Probes">Per-subsystem probes.</param>
+    public record HealthDetailResponse(
+        string Worst, string CheckedAt, IReadOnlyList<HealthProbeDto> Probes);
 
     /// <summary>Request body for storing the OAuth client secret.</summary>
     /// <param name="Value">Client secret value; null clears it.</param>
@@ -120,6 +157,64 @@ public class SsoApiController : ControllerBase
     /// <summary>Configuration summary for the config page.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Status.</returns>
+    /// <summary>
+    /// Full per-subsystem health snapshot backing the config-page panel
+    /// (M6.4, issue #57). Admin-elevated by the controller policy.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Snapshot.</returns>
+    [HttpGet("HealthDetail")]
+    [ProducesResponseType(typeof(HealthDetailResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<HealthDetailResponse>> GetHealthDetail(
+        CancellationToken ct)
+    {
+        var snapshot = await _health.SnapshotAsync(ct).ConfigureAwait(false);
+        var response = new HealthDetailResponse(
+            snapshot.Worst.ToString(),
+            snapshot.CheckedAt.ToString("O"),
+            snapshot.Probes.Select(p => new HealthProbeDto(
+                p.Name, p.Status.ToString(), p.Detail,
+                p.CheckedAt.ToString("O"))).ToList());
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Issues a set-password ticket for a user (M6.2 admin-trigger; also
+    /// the live-testable half of the password flow that Discord's
+    /// /discojelly-password drives). Admin-elevated by the policy.
+    /// </summary>
+    /// <param name="request">Who gets the ticket.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Ticket URL.</returns>
+    [HttpPost("PasswordIssue")]
+    [ProducesResponseType(typeof(PasswordIssueResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PasswordIssueResponse>> IssuePassword(
+        [FromBody] PasswordIssueRequest request, CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Username))
+        {
+            return BadRequest(new { error = "Username is required." });
+        }
+
+        var user = _users.GetUserByName(request.Username.Trim());
+        if (user is null)
+        {
+            return NotFound(new
+            {
+                error = $"No Jellyfin user named '{request.Username.Trim()}'."
+            });
+        }
+
+        var token = await _tickets.IssueAsync(
+            user.Id, "system",
+            request.RevokeSessions ?? _config.Current.PasswordRevokeSessionsDefault,
+            ct).ConfigureAwait(false);
+
+        var baseUrl = (Request.Scheme + "://" + Request.Host.Value).TrimEnd('/');
+        var url = baseUrl + "/DiscordAuth/PasswordPage?token=" + Uri.EscapeDataString(token);
+        return Ok(new PasswordIssueResponse(user.Username, url));
+    }
+
     [HttpGet("Status")]
     [ProducesResponseType(typeof(StatusResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<StatusResponse>> GetStatus(CancellationToken ct)

@@ -39,13 +39,15 @@ public class DiscordAuthController : ControllerBase
     private readonly IDiscordOAuthService _discord;
     private readonly SsoHandoffStore _handoffs;
     private readonly ILinkStore _links;
-    private readonly LinkCodeStore _linkCodes;
     private readonly ISecretStore _secrets;
     private readonly IPluginConfigProvider _config;
     private readonly ISessionManager _sessions;
     private readonly IUserManager _users;
     private readonly IRoleSyncService _roleSync;
+    private readonly PasswordTicketService _tickets;
     private readonly ILogger<DiscordAuthController> _logger;
+
+    private const int MinPasswordLength = 8;
 
     /// <summary>Initializes a new instance of the <see cref="DiscordAuthController"/> class.</summary>
     public DiscordAuthController(
@@ -53,24 +55,24 @@ public class DiscordAuthController : ControllerBase
         IDiscordOAuthService discord,
         SsoHandoffStore handoffs,
         ILinkStore links,
-        LinkCodeStore linkCodes,
         ISecretStore secrets,
         IPluginConfigProvider config,
         ISessionManager sessions,
         IUserManager users,
         IRoleSyncService roleSync,
+        PasswordTicketService tickets,
         ILogger<DiscordAuthController> logger)
     {
         _states = states;
         _discord = discord;
         _handoffs = handoffs;
         _links = links;
-        _linkCodes = linkCodes;
         _secrets = secrets;
         _config = config;
         _sessions = sessions;
         _users = users;
         _roleSync = roleSync;
+        _tickets = tickets;
         _logger = logger;
     }
 
@@ -99,16 +101,7 @@ public class DiscordAuthController : ControllerBase
     /// <param name="Username">Authenticated username.</param>
     public record HandoffResponse(string AccessToken, Guid UserId, string Username);
 
-    /// <summary>Request body for redeeming a Discord /admin-link code.</summary>
-    /// <param name="Code">Six-digit code shown in Discord.</param>
-    public record LinkRequest(string Code);
-
-    /// <summary>Result of an account-link attempt.</summary>
-    /// <param name="Linked">Whether the link was created.</param>
-    /// <param name="DiscordUsername">Discord username now bound.</param>
-    public record LinkResponse(bool Linked, string DiscordUsername);
-
-    /// <summary>
+        /// <summary>
     /// Mints a state + PKCE pair and returns the Discord authorization URL
     /// for the browser to navigate to.
     /// </summary>
@@ -417,65 +410,6 @@ public class DiscordAuthController : ControllerBase
     }
 
     /// <summary>
-    /// Binds the CALLING logged-in Jellyfin user to the Discord identity
-    /// that minted the supplied /admin-link code (M2, issues #26/#30).
-    /// </summary>
-    /// <param name="request">Code from Discord.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Link result.</returns>
-    [HttpPost("Link")]
-    [Authorize]
-    [ProducesResponseType(typeof(LinkResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<LinkResponse>> Link([FromBody] LinkRequest request, CancellationToken ct)
-    {
-        var userIdClaim = User.FindFirst("Jellyfin-UserId")?.Value;
-        if (!Guid.TryParse(userIdClaim, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        var code = _linkCodes.Redeem(request.Code);
-        if (code is null)
-        {
-            return BadRequest(new { error = "That link code is invalid or expired." });
-        }
-
-        var user = _users.GetUserById(userId);
-        if (user is null)
-        {
-            return NotFound(new { error = "Jellyfin user no longer exists." });
-        }
-
-        var existing = await _links.FindByDiscordUserAsync(code.DiscordId, ct).ConfigureAwait(false);
-        if (existing is not null && existing.JellyfinUserId != userId)
-        {
-            return Conflict(new { error = "That Discord account is already linked to a different Jellyfin user." });
-        }
-
-        await _links.LinkAsync(
-            userId,
-            code.DiscordId,
-            code.DiscordUsername,
-            user.AuthenticationProviderId,
-            ct).ConfigureAwait(false);
-
-        if (_config.Current.SsoOnlyForLinked &&
-            !string.Equals(user.AuthenticationProviderId, ProviderId, StringComparison.Ordinal))
-        {
-            user.AuthenticationProviderId = ProviderId;
-            await _users.UpdateUserAsync(user).ConfigureAwait(false);
-        }
-
-        _logger.LogInformation(
-            "Linked Jellyfin user {User} to Discord {DiscordId} via admin code.",
-            user.Username,
-            code.DiscordId);
-        return new LinkResponse(Linked: true, code.DiscordUsername);
-    }
-
-    /// <summary>
     /// Static login-page script (served to the middleware injection).
     /// </summary>
     /// <returns>JavaScript.</returns>
@@ -491,6 +425,118 @@ public class DiscordAuthController : ControllerBase
     [HttpGet("Health")]
     [AllowAnonymous]
     public ActionResult Health() => Ok(new { ok = true });
+
+    /// <summary>Embedded set-password page (M6.2, #55).</summary>
+    [HttpGet("PasswordPage")]
+    [AllowAnonymous]
+    public async Task<ActionResult> SetPasswordPage(
+        [FromQuery] string? token, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(token))
+        {
+            try
+            {
+                await _tickets.PeekAsync(token, cancellationToken).ConfigureAwait(false);
+                return Html(PasswordPage.Render(token, null));
+            }
+            catch (KeyNotFoundException)
+            {
+                // fall through to the uniform error view
+            }
+        }
+
+        return Html(PasswordPage.Render(
+            null, PasswordTicketService.InvalidTicketMessage));
+    }
+
+    /// <summary>
+    /// Applies a ticketed password change. Every ticket failure returns the
+    /// same message (anti-enumeration); weak passwords count toward the
+    /// five-attempt lockout.
+    /// </summary>
+    [HttpPost("Password")]
+    [AllowAnonymous]
+    public async Task<ActionResult> SetPassword(
+        [FromBody] PasswordSetRequest? request, CancellationToken cancellationToken)
+    {
+        if (request is null || string.IsNullOrEmpty(request.Token))
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+
+        try
+        {
+            await _tickets.PeekAsync(request.Token, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+
+        if (string.IsNullOrEmpty(request.Password) ||
+            request.Password.Length < MinPasswordLength)
+        {
+            try
+            {
+                await _tickets.RecordAttemptAsync(request.Token, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                // raced out from under us — uniform response below
+            }
+
+            return BadRequest(new
+            {
+                ok = false,
+                error = $"Password must be at least {MinPasswordLength} characters."
+            });
+        }
+
+        if (request.Password != request.ConfirmPassword)
+        {
+            return BadRequest(new { ok = false, error = "Passwords do not match." });
+        }
+
+        try
+        {
+            await _tickets.SetPasswordAsync(
+                request.Token, request.Password, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException)
+        {
+            return BadRequest(new
+            {
+                ok = false,
+                error = PasswordTicketService.InvalidTicketMessage
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Password set failed after ticket consumption.");
+            return BadRequest(new
+            {
+                ok = false,
+                error = "The password could not be set. Request a new link."
+            });
+        }
+
+        return Ok(new { ok = true });
+    }
+
+    /// <summary>Request body for POST /DiscordAuth/Password.</summary>
+    public sealed record PasswordSetRequest(
+        string Token, string Password, string ConfirmPassword);
 
     private string BuildRedirectUri() => BuildBaseUrl() + "/DiscordAuth/Callback";
 

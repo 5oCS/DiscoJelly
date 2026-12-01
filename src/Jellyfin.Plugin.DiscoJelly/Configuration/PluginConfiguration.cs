@@ -254,6 +254,60 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// <summary>Months of playback_sessions rows to keep; stats are lifetime and never pruned (M5, #49).</summary>
     public int GamificationRetentionMonths { get; set; } = 12;
 
+    /// <summary>Audit log retention in days (M6, issue #59). Rows older
+    /// than this are purged at plugin start. Default 365; bounded 1–3650.</summary>
+    public int AuditRetentionDays { get; set; } = 365;
+
+    /// <summary>Channel that receives a gateway-outage alert once per
+    /// incident (M6, issue #57). Optional; empty disables alerting.</summary>
+    public string HealthAlertChannelId { get; set; } = string.Empty;
+
+    /// <summary>Seconds the gateway must stay down before the outage
+    /// alert fires (M6, issue #57). Default 120; bounded 30–3600.</summary>
+    public int HealthOutageSeconds { get; set; } = 120;
+
+    /// <summary>Lifetime of a link code in minutes (M6, issue #54).
+    /// Default 10; bounded 1–120.</summary>
+    public int LinkCodeTtlMinutes { get; set; } = 10;
+
+    /// <summary>Lifetime of a set-password ticket in minutes (M6,
+    /// issue #55). Default 30; bounded 5–1440.</summary>
+    public int PasswordTicketTtlMinutes { get; set; } = 30;
+
+    /// <summary>Whether /discojelly-password tickets revoke the user's
+    /// other sessions when applied (M6, issue #55). Default true.</summary>
+    public bool PasswordRevokeSessionsDefault { get; set; } = true;
+
+    /// <summary>Per-operation rate-limit overrides (M6, issue #58);
+    /// empty = built-in defaults.</summary>
+    public List<RateLimitOverride> RateLimits { get; set; } = new();
+
+    /// <summary>Max in-flight Discord REST sends across the bot (M6,
+    /// issue #58). Default 4; bounded 1–50.</summary>
+    public int DiscordApiMaxConcurrency { get; set; } = 4;
+
+    /// <summary>Discord role ids allowed to approve/reject onboarding
+    /// requests (M6, issue #56). Empty = nobody (fail closed).</summary>
+    public List<string> OnboardingOwnerRoleIds { get; set; } = new();
+
+    /// <summary>Channel that receives the review embed when DMs to the
+    /// owner roles fail (M6, issue #56). Optional.</summary>
+    public string OnboardingReviewChannelId { get; set; } = string.Empty;
+
+    /// <summary>Hours before a pending onboarding request auto-expires
+    /// (M6, issue #56). Default 48; bounded 1–720.</summary>
+    public int RequestExpiryHours { get; set; } = 48;
+
+    /// <summary>Hours a rejected requester must wait before re-requesting
+    /// (M6, issue #56). Default 24; 0 disables the cooldown; bounded 0–720.</summary>
+    public int OnboardingCooldownHours { get; set; } = 24;
+
+    /// <summary>Optional external base URL of this Jellyfin server (e.g.
+    /// https://jellyfin.example), used to build absolute links that Discord
+    /// commands hand out (M6.2 set-password links). When empty, commands
+    /// emit relative paths the user prefixes themselves.</summary>
+    public string? PublicBaseUrl { get; set; }
+
     /// <summary>Enable account linking and onboarding (M6).</summary>
     public bool AccountsEnabled { get; set; }
 
@@ -345,6 +399,135 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "RoleSyncIntervalMinutes must be between 1 and 1440.",
                 new[] { nameof(RoleSyncIntervalMinutes) });
+        }
+
+        // --- Audit (M6.6/#59) ---
+        if (AuditRetentionDays < 1 || AuditRetentionDays > 3650)
+        {
+            yield return new ValidationResult(
+                "AuditRetentionDays must be between 1 and 3650.",
+                new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- Linking / password tickets (M6.1-6.2) ---
+        if (LinkCodeTtlMinutes is < 1 or > 120)
+        {
+            yield return new ValidationResult(
+                "LinkCodeTtlMinutes must be between 1 and 120.",
+                new[] { nameof(LinkCodeTtlMinutes) });
+        }
+
+        if (PasswordTicketTtlMinutes is < 5 or > 1440)
+        {
+            yield return new ValidationResult(
+                "PasswordTicketTtlMinutes must be between 5 and 1440.",
+                new[] { nameof(PasswordTicketTtlMinutes) });
+        }
+
+        // --- Rate limits (M6.5/#58) ---
+        var knownOperations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "onboarding_request", "link_claim", "password_issue",
+            "personal_command", "discord_api"
+        };
+        var seenOperations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < RateLimits.Count; i++)
+        {
+            var entry = RateLimits[i];
+            if (!knownOperations.Contains(entry.Operation))
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].Operation '{entry.Operation}' is not a known operation.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (!seenOperations.Add(entry.Operation))
+            {
+                yield return new ValidationResult(
+                    $"RateLimits contains duplicate operation '{entry.Operation}'.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (entry.Limit is < 1 or > 1000)
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].Limit must be between 1 and 1000.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (entry.WindowSeconds is < 1 or > 86400)
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].WindowSeconds must be between 1 and 86400.",
+                    new[] { nameof(RateLimits) });
+            }
+        }
+
+        if (DiscordApiMaxConcurrency is < 1 or > 50)
+        {
+            yield return new ValidationResult(
+                "DiscordApiMaxConcurrency must be between 1 and 50.",
+                new[] { nameof(DiscordApiMaxConcurrency) });
+        }
+
+        // --- Health (M6.4/#57) ---
+        if (!string.IsNullOrEmpty(HealthAlertChannelId) &&
+            !HealthAlertChannelId.All(char.IsAsciiDigit))
+        {
+            yield return new ValidationResult(
+                "HealthAlertChannelId must be a Discord snowflake (digits only).",
+                new[] { nameof(HealthAlertChannelId) });
+        }
+
+        if (HealthOutageSeconds is < 30 or > 3600)
+        {
+            yield return new ValidationResult(
+                "HealthOutageSeconds must be between 30 and 3600.",
+                new[] { nameof(HealthOutageSeconds) });
+        }
+
+        // --- Onboarding (M6.3/#56) ---
+        for (var i = 0; i < OnboardingOwnerRoleIds.Count; i++)
+        {
+            var roleId = OnboardingOwnerRoleIds[i];
+            if (roleId.Length == 0 || !roleId.All(char.IsAsciiDigit))
+            {
+                yield return new ValidationResult(
+                    $"OnboardingOwnerRoleIds[{i}] must be a non-zero Discord snowflake (digits only).",
+                    new[] { nameof(OnboardingOwnerRoleIds) });
+            }
+        }
+
+        if (!string.IsNullOrEmpty(OnboardingReviewChannelId) &&
+            !OnboardingReviewChannelId.All(char.IsAsciiDigit))
+        {
+            yield return new ValidationResult(
+                "OnboardingReviewChannelId must be a Discord snowflake (digits only).",
+                new[] { nameof(OnboardingReviewChannelId) });
+        }
+
+        if (RequestExpiryHours is < 1 or > 720)
+        {
+            yield return new ValidationResult(
+                "RequestExpiryHours must be between 1 and 720.",
+                new[] { nameof(RequestExpiryHours) });
+        }
+
+        if (OnboardingCooldownHours is < 0 or > 720)
+        {
+            yield return new ValidationResult(
+                "OnboardingCooldownHours must be between 0 and 720.",
+                new[] { nameof(OnboardingCooldownHours) });
+        }
+
+        // --- External links (M6.2/#55) ---
+        if (!string.IsNullOrWhiteSpace(PublicBaseUrl) &&
+            !PublicBaseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !PublicBaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "PublicBaseUrl must start with http:// or https://.",
+                new[] { nameof(PublicBaseUrl) });
         }
 
         // --- Presence (M3.8/#38) ---

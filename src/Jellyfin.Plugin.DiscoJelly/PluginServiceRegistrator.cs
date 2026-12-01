@@ -1,3 +1,5 @@
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
 using Jellyfin.Plugin.DiscoJelly.Api;
 using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Bot;
@@ -77,16 +79,90 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // short-lived and single-use).
         serviceCollection.AddSingleton<OAuthStateStore>();
         serviceCollection.AddSingleton<SsoHandoffStore>();
-        serviceCollection.AddSingleton<LinkCodeStore>();
-
-        // Jellyfin ↔ Discord account links (persisted JSON in the plugin
-        // data directory; the M6 schema replaces the file format).
+        // Jellyfin ↔ Discord account links (M6.1/#54: SQLite account_links
+        // with one-time import of the legacy sso-links.json file).
         serviceCollection.AddSingleton<ILinkStore>(static provider =>
-            new LinkStore(
-                provider.GetRequiredService<ILogger<LinkStore>>(),
+            new SqliteLinkStore(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
                 static () => Plugin.Instance?.DataFolderPath
                              ?? throw new InvalidOperationException(
-                                 "DiscoJelly plugin instance is not initialized yet")));
+                                 "DiscoJelly plugin instance is not initialized yet"),
+                provider.GetRequiredService<ILogger<SqliteLinkStore>>()));
+
+        // Shared sliding-window rate limiter (M6.5/#58).
+        serviceCollection.AddSingleton(static provider =>
+            new RateLimiting.OperationRateLimiter(
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetService<TimeProvider>()));
+
+        // Account linking: issue/claim/unlink with audit + presence +
+        // role cascade (M6.1/#54).
+        serviceCollection.AddSingleton(static provider =>
+            new AccountLinkService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<ILinkStore>(),
+                provider.GetRequiredService<Presence.IPresenceLinkStore>(),
+                provider.GetRequiredService<IRoleSyncService>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<Audit.AuditLog>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
+
+        // One-time password tickets for the embedded set-password page
+        // (M6.2/#55).
+        serviceCollection.AddSingleton(static provider =>
+            new PasswordTicketService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<ISessionManager>(),
+                provider.GetRequiredService<Audit.AuditLog>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
+
+        // Onboarding: Discord-native request/approve flow (M6.3/#56).
+        serviceCollection.AddSingleton<Onboarding.IOnboardingDelivery, Bot.OnboardingDelivery>();
+        serviceCollection.AddSingleton(static provider =>
+            new Onboarding.OnboardingService(
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<IUserManager>(),
+                provider.GetRequiredService<ILinkStore>(),
+                provider.GetRequiredService<IRoleSyncService>(),
+                provider.GetRequiredService<PasswordTicketService>(),
+                provider.GetRequiredService<Audit.AuditLog>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<Onboarding.IOnboardingDelivery>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
+        serviceCollection.AddSingleton<Commands.OnboardingCommands>();
+
+        // Health: isolated probes, 30 s cache, outage alert (M6.4/#57).
+        serviceCollection.AddSingleton<IReadOnlyList<Health.HealthProbeSpec>>(
+            static provider => Health.HealthProbeFactory.Create(
+                provider.GetRequiredService<IDiscordGateway>(),
+                provider.GetRequiredService<VoiceConnectionManager>(),
+                provider.GetRequiredService<MusicService>(),
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<FfmpegLocator>(),
+                provider.GetRequiredService<ISecretStore>(),
+                provider.GetRequiredService<Presence.IPresenceLinkStore>()));
+        serviceCollection.AddSingleton(static provider =>
+            new Health.HealthMonitoringService(
+                provider.GetRequiredService<IReadOnlyList<Health.HealthProbeSpec>>(),
+                provider.GetRequiredService<IDiscordGateway>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetService<TimeProvider>()));
+        serviceCollection.AddSingleton<Commands.HealthCommands>();
+        serviceCollection.AddSingleton<Commands.AuditCommands>();
+        serviceCollection.AddHostedService(static provider =>
+            new Health.ConfigAuditService(
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<Audit.AuditLog>()));
+        // NOTE: the health poller is registered AFTER
+        // DatabaseStartupService (below) on purpose — hosted services
+        // start in registration order, and the first poll must not cache
+        // a pre-migration snapshot (observed live as "schema v0").
+        serviceCollection.AddHostedService(static provider =>
+            new Health.HealthWatchService(
+                provider.GetRequiredService<Health.HealthMonitoringService>()));
 
         // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
         // the only host is discord.com, endpoints are absolute, and
@@ -100,8 +176,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<IRoleSyncService, RoleSyncService>();
 
-        // /admin-link command; handed to the bot service (optional ctor
-        // parameter) so M1 tests keep constructing it unchanged.
+        // linkcode/linkclaim commands (M6.1/#54); handed to the bot
+        // service (optional ctor parameter) so M1 tests keep constructing
+        // it unchanged.
         serviceCollection.AddSingleton<SsoCommands>();
 
         // Authentication provider: registered as IAuthenticationProvider so
@@ -246,14 +323,35 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // M5.1 (#47): plugin database — host-provided SQLite, migrations run
         // once at start via DatabaseStartupService (logged).
-        serviceCollection.AddSingleton(static _ =>
-        {
-            var plugin = Plugin.Instance
-                ?? throw new InvalidOperationException("Plugin.Instance not set before DI registration");
-            return new DiscoJellyDatabase(Path.Combine(plugin.DataFolderPath, "discojelly.db"));
-        });
+        // Path resolution is DEFERRED to first use: Jellyfin 12 builds
+        // part of this graph in Program.StartServer before Plugin.Instance
+        // exists (M6.7 lesson — the eager read crashed startup).
+        serviceCollection.AddSingleton(static provider =>
+            new DiscoJellyDatabase(() =>
+            {
+                if (Plugin.Instance?.DataFolderPath is { } folder)
+                {
+                    return Path.Combine(folder, "discojelly.db");
+                }
+
+                // Same layout as BasePlugin.DataFolderPath
+                // ({PluginsPath}/{AssemblyName}) for the rare pre-plugin use.
+                var paths = provider.GetRequiredService<
+                    MediaBrowser.Common.Configuration.IApplicationPaths>();
+                return Path.Combine(
+                    paths.DataPath, "plugins",
+                    "Jellyfin.Plugin.DiscoJelly", "discojelly.db");
+            }));
         serviceCollection.AddSingleton<DiscoJellyMigrator>();
+        serviceCollection.AddSingleton(static provider => new Audit.AuditLog(
+            provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Audit.AuditLog>>()));
         serviceCollection.AddHostedService<DatabaseStartupService>();
+        serviceCollection.AddHostedService(static provider =>
+            new Health.HealthWatchService(
+                provider.GetRequiredService<Health.HealthMonitoringService>()));
 
         // M5 gamification (#50): achievements evaluate on every stats write,
         // so the service is the tracking hook's IAchievementUnlockSink.
@@ -272,7 +370,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<AchievementStore>(),
             provider.GetRequiredService<IGamificationItemInfo>(),
             provider.GetRequiredService<ILinkStore>(),
-            provider.GetRequiredService<IPluginConfigProvider>()));
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
         serviceCollection.AddSingleton<PlaybackSessionStore>();
         serviceCollection.AddHostedService<PlaybackTrackingService>();
 

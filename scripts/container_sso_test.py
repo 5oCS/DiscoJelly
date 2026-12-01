@@ -293,7 +293,10 @@ def main() -> int:
     # ---------------------------------------------------------------- M2: link endpoint (#26/#30)
     print("== link endpoint auth (#26) ==")
     status, _, _ = http("POST", "/DiscordAuth/Link", body={"Code": "123456"})
-    check("Link unauthenticated -> 401", status == 401, f"HTTP {status}")
+    # M6.1 retired the /admin-link stopgap chain (service-level linkcode/
+    # linkclaim replaced it): the redeem endpoint is gone, not merely
+    # auth-gated.
+    check("Link endpoint retired by M6.1 -> 404", status == 404, f"HTTP {status}")
 
     status, _, text = http("POST", "/Users/New", token=token,
                            body={"Name": "guest", "Password": GUEST_PASS})
@@ -306,8 +309,8 @@ def main() -> int:
     if guest_token:
         status, _, text = http("POST", "/DiscordAuth/Link",
                                token=guest_token, body={"Code": "000000"})
-        check("Link with unknown code -> 400 (any logged-in user)",
-              status == 400, f"HTTP {status} {text[:80]}")
+        check("Link endpoint retired (authenticated too) -> 404",
+              status == 404, f"HTTP {status} {text[:80]}")
 
     # ---------------------------------------------------------------- M2: SSO admin API (#30)
     print("== SSO admin API auth matrix (#30) ==")
@@ -389,8 +392,11 @@ def main() -> int:
     print("== command surface (#23/#30) ==")
     status, _, text = http("GET", "/DiscoJelly/api/bot/status", token=token)
     registered = json.loads(text).get("RegisteredCommands") if status == 200 else None
-    check("7 commands registered (6 placeholders + /admin-link)",
-          registered == 7, f"RegisteredCommands={registered}")
+    # M2 shipped 7 (6 placeholders + /admin-link); M6.1 removed
+    # /admin-link and M2-M6 added the real command set.
+    check("command surface grew past M2's 7 (admin-link retired)",
+          (registered or 0) >= 7 and registered != 7,
+          f"RegisteredCommands={registered}")
 
     # ---------------------------------------------------------------- M2: config round-trip (#30)
     print("== SSO config round-trip (#30) ==")

@@ -231,6 +231,146 @@ public sealed class DiscordGateway : IDiscordGateway
         await channel.SendMessageAsync(content).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<string?> SendDirectMessageWithButtonsAsync(
+        string discordUserId,
+        string content,
+        IReadOnlyList<ComponentButton> buttons,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(discordUserId, out var userId))
+        {
+            throw new ArgumentException(
+                $"Discord user id '{discordUserId}' is not a snowflake",
+                nameof(discordUserId));
+        }
+
+        var user = _client.GetUser(userId) as IUser
+                   ?? await _client.Rest.GetUserAsync(userId).ConfigureAwait(false)
+                   ?? throw new InvalidOperationException(
+                       $"Discord user {userId} not found");
+        try
+        {
+            var channel = await user.CreateDMChannelAsync().ConfigureAwait(false);
+            var message = await channel.SendMessageAsync(
+                content, false, null, null, null, null,
+                BuildComponents(buttons)).ConfigureAwait(false);
+            return message.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is Discord.Net.HttpException or ArgumentException)
+        {
+            // Closed DMs are the caller's fallback trigger, not an error.
+            _logger.LogInformation(
+                ex, "DM with buttons to {UserId} failed; caller may fall back.",
+                userId);
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> SendChannelMessageWithButtonsAsync(
+        string channelId,
+        string content,
+        IReadOnlyList<ComponentButton> buttons,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(channelId, out var id))
+        {
+            throw new ArgumentException(
+                $"Discord channel id '{channelId}' is not a snowflake",
+                nameof(channelId));
+        }
+
+        if (await _client.GetChannelAsync(id).ConfigureAwait(false) is not IMessageChannel channel)
+        {
+            _logger.LogWarning(
+                "Channel {ChannelId} is not reachable by the bot", channelId);
+            return null;
+        }
+
+        var message = await channel.SendMessageAsync(
+            content, false, null, null, null, null,
+            BuildComponents(buttons)).ConfigureAwait(false);
+        return message.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetUserIdsWithRoleAsync(
+        string guildId, string roleId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(guildId, out var gid) ||
+            !ulong.TryParse(roleId, out var rid))
+        {
+            return Array.Empty<string>();
+        }
+
+        var guild = _client.GetGuild(gid);
+        if (guild is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var matched = new List<string>();
+        await foreach (var batch in guild.GetUsersAsync().ConfigureAwait(false))
+        {
+            foreach (var user in batch)
+            {
+                if (user.RoleIds.Contains(rid))
+                {
+                    matched.Add(user.Id.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        return matched;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetMemberRolesAsync(
+        string guildId, string userId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ulong.TryParse(guildId, out var gid) ||
+            !ulong.TryParse(userId, out var uid))
+        {
+            return Array.Empty<string>();
+        }
+
+        var guild = _client.GetGuild(gid);
+        if (guild is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var member = await ((Discord.IGuild)guild).GetUserAsync(uid).ConfigureAwait(false);
+        return member?.RoleIds
+            .Select(r => r.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .ToList() ?? (IReadOnlyList<string>)Array.Empty<string>();
+    }
+
+    private static MessageComponent? BuildComponents(IReadOnlyList<ComponentButton> buttons)
+    {
+        if (buttons is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var row = new ActionRowBuilder();
+        foreach (var button in buttons)
+        {
+            row.AddComponent(new ButtonBuilder()
+                .WithCustomId(button.CustomId)
+                .WithLabel(button.Label)
+                .WithStyle(button.Danger ? ButtonStyle.Danger : ButtonStyle.Success));
+        }
+
+        return new ComponentBuilder().AddRow(row).Build();
+    }
+
     private static ApplicationCommandProperties[] BuildProperties(IReadOnlyList<CommandDefinition> commands)
     {
         var properties = new ApplicationCommandProperties[commands.Count];

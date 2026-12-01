@@ -130,59 +130,13 @@ public sealed class SsoStoresTests
         Assert.Null(store.Take(nonce));
     }
 
-    // --- LinkCodeStore ---------------------------------------------------
-
-    [Fact]
-    public void LinkCode_IssueThenRedeem_Once()
-    {
-        var store = new LinkCodeStore(NullLogger<LinkCodeStore>.Instance);
-        var code = store.Issue("123456789012345678", "malachi");
-
-        var redeemed = store.Redeem(code.Code);
-
-        Assert.NotNull(redeemed);
-        Assert.Equal("123456789012345678", redeemed.DiscordId);
-        Assert.Equal("malachi", redeemed.DiscordUsername);
-        Assert.Null(store.Redeem(code.Code)); // single use
-    }
-
-    [Fact]
-    public void LinkCode_ExpiredOrUnknown_Rejected()
-    {
-        var clock = new FakeClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var store = new LinkCodeStore(NullLogger<LinkCodeStore>.Instance, clock);
-        var code = store.Issue("1", "x");
-
-        clock.Advance(LinkCodeStore.Ttl + TimeSpan.FromSeconds(1));
-
-        Assert.Null(store.Redeem(code.Code));
-        Assert.Null(store.Redeem("000000"));
-    }
-
-    [Fact]
-    public void LinkCode_Codes_AreUnique_AndOperatorFriendly()
-    {
-        var store = new LinkCodeStore(NullLogger<LinkCodeStore>.Instance);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < 100; i++)
-        {
-            var code = store.Issue(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "u" + i);
-            Assert.True(seen.Add(code.Code));
-            Assert.Equal(6, code.Code.Length); // six digits, per the /admin-link docs
-        }
-    }
-
-    [Fact]
-    public void LinkCode_WrongLengthInput_IsRejectedNotGuessed()
-    {
-        var store = new LinkCodeStore(NullLogger<LinkCodeStore>.Instance);
-        Assert.Null(store.Redeem("12345")); // 5 chars — not a minted code shape
-        Assert.Null(store.Redeem("1234567")); // 7 chars
-    }
 }
 
-/// <summary>Manually advanced TimeProvider for TTL tests.</summary>
-internal sealed class FakeClock : TimeProvider
+/// <summary>
+/// Namespace-level fake clock (TimeProvider) shared by test fixtures that
+/// need deterministic time.
+/// </summary>
+public sealed class FakeClock : TimeProvider
 {
     private DateTimeOffset _now;
 

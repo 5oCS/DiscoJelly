@@ -103,4 +103,64 @@ public interface IDiscordGateway
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Task.</returns>
     Task SendChannelMessageAsync(string channelId, string content, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a DM carrying action buttons (onboarding review, issue #56).
+    /// Returns the new message id, or null when the DM could not be
+    /// delivered (closed DMs) — callers fall back to a channel.
+    /// </summary>
+    /// <param name="discordUserId">Discord user snowflake as string.</param>
+    /// <param name="content">Message content (markdown).</param>
+    /// <param name="buttons">Buttons to attach (one action row).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Message id or null.</returns>
+    Task<string?> SendDirectMessageWithButtonsAsync(
+        string discordUserId,
+        string content,
+        IReadOnlyList<ComponentButton> buttons,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Sends a channel message carrying action buttons (onboarding review
+    /// fallback, issue #56). Returns the new message id, or null when the
+    /// channel is unreachable.
+    /// </summary>
+    /// <param name="channelId">Discord channel snowflake as string.</param>
+    /// <param name="content">Message content (markdown).</param>
+    /// <param name="buttons">Buttons to attach (one action row).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Message id or null.</returns>
+    Task<string?> SendChannelMessageWithButtonsAsync(
+        string channelId,
+        string content,
+        IReadOnlyList<ComponentButton> buttons,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Lists guild members holding a role (onboarding reviewer fan-out,
+    /// issue #56). Empty when the guild is unknown to the bot.
+    /// </summary>
+    /// <param name="guildId">Guild snowflake as string.</param>
+    /// <param name="roleId">Role snowflake as string.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>User id snowflakes.</returns>
+    Task<IReadOnlyList<string>> GetUserIdsWithRoleAsync(
+        string guildId, string roleId, CancellationToken ct);
+
+    /// <summary>
+    /// Resolves a member's role ids (DM button clicks carry no guild
+    /// context, issue #56). Empty when guild/member is unknown.
+    /// </summary>
+    /// <param name="guildId">Guild snowflake as string.</param>
+    /// <param name="userId">Member snowflake as string.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Role id snowflakes.</returns>
+    Task<IReadOnlyList<string>> GetMemberRolesAsync(
+        string guildId, string userId, CancellationToken ct);
 }
+
+/// <summary>A button on a bot-initiated message (M6.3, issue #56).</summary>
+/// <param name="CustomId">Interaction custom id routed by the registry.</param>
+/// <param name="Label">Visible label.</param>
+/// <param name="Danger">True renders the red (danger) style.</param>
+public sealed record ComponentButton(string CustomId, string Label, bool Danger);

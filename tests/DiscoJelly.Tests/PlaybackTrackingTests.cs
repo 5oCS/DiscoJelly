@@ -95,7 +95,10 @@ public sealed class PlaybackTrackingTests : IDisposable
 
     private static async Task WaitFor(Func<bool> condition, string what)
     {
-        for (var i = 0; i < 150; i++)
+        // 10 s budget (was 3 s): under parallel-suite load the writer loop
+        // can be starved of pool threads for seconds; the exact-value
+        // assertions below still catch any real drift.
+        for (var i = 0; i < 500; i++)
         {
             if (condition())
             {
@@ -266,6 +269,7 @@ public sealed class PlaybackTrackingTests : IDisposable
 
         RaiseStop(session, Sec(100));
         await WaitFor(() => StatsSessionsIs(1), "hundred events drained");
+
         var swStats = Stats();
         if (swStats.Ticks != Sec(100))
         {

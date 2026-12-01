@@ -5,6 +5,7 @@ using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Gamification;
 using Jellyfin.Plugin.DiscoJelly.Sso;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.DiscoJelly.RateLimiting;
 
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
 
@@ -13,13 +14,11 @@ namespace Jellyfin.Plugin.DiscoJelly.Commands;
 /// /account dashboard with privacy buttons, /leaderboard with a refresh
 /// button, /achievements with progress bars. Personal data is ephemeral;
 /// leaderboards are public unless <c>LeaderboardEphemeral</c> says
-/// otherwise. A basic per-user cooldown guards the personal commands
-/// inline until M6.5 ships the shared one.
+/// otherwise. Per-user command pacing goes through the shared
+/// OperationRateLimiter (M6.5/#58).
 /// </summary>
 public sealed class GamificationCommands
 {
-    private static readonly TimeSpan CooldownWindow = TimeSpan.FromSeconds(5);
-
     private readonly LeaderboardService _boards;
     private readonly PlaybackSessionStore _playback;
     private readonly AchievementService _achievements;
@@ -27,11 +26,8 @@ public sealed class GamificationCommands
     private readonly IGamificationItemInfo _items;
     private readonly ILinkStore _links;
     private readonly IPluginConfigProvider _config;
-    private readonly TimeProvider _time;
+    private readonly OperationRateLimiter _limiter;
     private readonly ILogger<GamificationCommands> _log;
-
-    private readonly ConcurrentDictionary<(ulong User, string Command), DateTimeOffset>
-        _cooldowns = new();
 
     /// <summary>Initializes a new instance of the <see cref="GamificationCommands"/> class.</summary>
     /// <param name="boards">Leaderboard service.</param>
@@ -52,7 +48,8 @@ public sealed class GamificationCommands
         ILinkStore links,
         IPluginConfigProvider config,
         TimeProvider? time = null,
-        ILogger<GamificationCommands>? log = null)
+        ILogger<GamificationCommands>? log = null,
+        OperationRateLimiter? limiter = null)
     {
         _boards = boards;
         _playback = playback;
@@ -61,7 +58,7 @@ public sealed class GamificationCommands
         _items = items;
         _links = links;
         _config = config;
-        _time = time ?? TimeProvider.System;
+        _limiter = limiter ?? new OperationRateLimiter(config, time);
         _log = log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GamificationCommands>.Instance;
     }
 
@@ -119,7 +116,7 @@ public sealed class GamificationCommands
 
     private async Task HandleAccountAsync(IDiscoInteraction interaction)
     {
-        if (!await TryCooldownAsync(interaction, "account").ConfigureAwait(false))
+        if (!await TryPersonalRateAsync(interaction, "account").ConfigureAwait(false))
         {
             return;
         }
@@ -149,7 +146,7 @@ public sealed class GamificationCommands
 
     private async Task HandleLeaderboardAsync(IDiscoInteraction interaction)
     {
-        if (!await TryCooldownAsync(interaction, "leaderboard").ConfigureAwait(false))
+        if (!await TryPersonalRateAsync(interaction, "leaderboard").ConfigureAwait(false))
         {
             return;
         }
@@ -212,7 +209,7 @@ public sealed class GamificationCommands
 
     private async Task HandleAchievementsAsync(IDiscoInteraction interaction)
     {
-        if (!await TryCooldownAsync(interaction, "achievements").ConfigureAwait(false))
+        if (!await TryPersonalRateAsync(interaction, "achievements").ConfigureAwait(false))
         {
             return;
         }
@@ -256,7 +253,7 @@ public sealed class GamificationCommands
         LeaderboardMetric metric,
         LeaderboardPeriod period)
     {
-        if (!await TryCooldownAsync(interaction, "leaderboard").ConfigureAwait(false))
+        if (!await TryPersonalRateAsync(interaction, "leaderboard").ConfigureAwait(false))
         {
             return;
         }
@@ -327,24 +324,25 @@ public sealed class GamificationCommands
         return link.JellyfinUserId;
     }
 
-    private async Task<bool> TryCooldownAsync(IDiscoInteraction interaction, string command)
+    private async Task<bool> TryPersonalRateAsync(IDiscoInteraction interaction, string command)
     {
         if (interaction.DiscordUserId is not { } discordId)
         {
             return true; // ResolveUserAsync reports the real problem
         }
 
-        var now = _time.GetUtcNow();
-        var mapKey = (User: discordId, Command: command);
-        if (_cooldowns.TryGetValue(mapKey, out var next) && now < next)
+        // Shared M6.5 limiter: personal_command = 1 hit / 5 s per user+command.
+        var (allowed, retryAfter) = _limiter.TryAcquire(
+            "personal_command", discordId + ":" + command);
+        if (!allowed)
         {
+            var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
             await interaction.RespondAsync(
-                "⏳ Slow down — try again in a few seconds.",
+                $"⏳ Slow down — try again in {seconds} second(s).",
                 ephemeral: true).ConfigureAwait(false);
             return false;
         }
 
-        _cooldowns[mapKey] = now + CooldownWindow;
         return true;
     }
 
