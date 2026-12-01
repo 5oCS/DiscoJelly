@@ -124,6 +124,27 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<Onboarding.IOnboardingDelivery>()));
         serviceCollection.AddSingleton<Commands.OnboardingCommands>();
 
+        // Health: isolated probes, 30 s cache, outage alert (M6.4/#57).
+        serviceCollection.AddSingleton<IReadOnlyList<Health.HealthProbeSpec>>(
+            static provider => Health.HealthProbeFactory.Create(
+                provider.GetRequiredService<IDiscordGateway>(),
+                provider.GetRequiredService<VoiceConnectionManager>(),
+                provider.GetRequiredService<MusicService>(),
+                provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<FfmpegLocator>(),
+                provider.GetRequiredService<ISecretStore>(),
+                provider.GetRequiredService<Presence.IPresenceLinkStore>()));
+        serviceCollection.AddSingleton(static provider =>
+            new Health.HealthMonitoringService(
+                provider.GetRequiredService<IReadOnlyList<Health.HealthProbeSpec>>(),
+                provider.GetRequiredService<IDiscordGateway>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetService<TimeProvider>()));
+        serviceCollection.AddSingleton<Commands.HealthCommands>();
+        serviceCollection.AddHostedService(static provider =>
+            new Health.HealthWatchService(
+                provider.GetRequiredService<Health.HealthMonitoringService>()));
+
         // Discord REST (OAuth2 + bot probes). One long-lived HttpClient:
         // the only host is discord.com, endpoints are absolute, and
         // SocketsHttpHandler handles connection pooling + DNS refresh.

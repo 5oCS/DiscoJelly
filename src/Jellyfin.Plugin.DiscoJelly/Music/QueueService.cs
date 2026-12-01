@@ -260,6 +260,24 @@ public sealed class QueueService
     /// <summary>How many upcoming tracks (excludes current).</summary>
     /// <param name="guildId">Guild.</param>
     /// <returns>Count.</returns>
+    /// <summary>Upcoming tracks across every guild queue (health probe, M6.4/#57).</summary>
+    public int TotalCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var total = 0;
+                foreach (var queue in _queues.Values)
+                {
+                    total += queue.Upcoming.Count;
+                }
+
+                return total;
+            }
+        }
+    }
+
     public int Count(ulong guildId)
     {
         lock (_gate)

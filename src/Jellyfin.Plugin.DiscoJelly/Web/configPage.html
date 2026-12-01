@@ -524,6 +524,18 @@
                 </div>
             </details>
 
+            <!-- ===================== Health (M6.4) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Health <span class="secondaryText">— M6.4</span></summary>
+                <div class="inputContainer">
+                    <button is="emby-button" type="button" class="raised emby-button"
+                            id="HealthRefreshBtn">Refresh snapshot</button>
+                    <div id="HealthPanel" class="fieldDescription" style="margin-top: 0.6em;">
+                        Click Refresh to load the per-subsystem snapshot (cached 30 s server-side).
+                    </div>
+                </div>
+            </details>
+
             <!-- ===================== Accounts (M6) ===================== -->
             <details class="verticalSection">
                 <summary class="sectionTitle" style="cursor: pointer;">Accounts &amp; Onboarding <span class="secondaryText">— M6</span></summary>
@@ -547,3 +559,46 @@
         </form>
     </div>
 </div>
+
+<script type="text/javascript">
+    (function () {
+        var btn = document.getElementById('HealthRefreshBtn');
+        if (!btn || btn.getAttribute('data-health-bound')) {
+            return;
+        }
+
+        btn.setAttribute('data-health-bound', '1');
+
+        function esc(value) {
+            return String(value == null ? '' : value).replace(/[&<>"]/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+            });
+        }
+
+        btn.addEventListener('click', function () {
+            var panel = document.getElementById('HealthPanel');
+            panel.textContent = 'Loading\u2026';
+            ApiClient.ajax({
+                url: 'DiscoJelly/api/sso/HealthDetail',
+                type: 'GET',
+                dataType: 'json'
+            }).then(function (data) {
+                var colors = {
+                    Healthy: '#4caf50', Degraded: '#ff9800',
+                    Error: '#f44336', Disabled: '#9e9e9e'
+                };
+                var html = '<div style="font-weight:bold;margin-bottom:0.4em;">Overall: ' +
+                    esc(data.Worst) + '</div>';
+                (data.Probes || []).forEach(function (probe) {
+                    html += '<div style="color:' + (colors[probe.Status] || '#9e9e9e') +
+                        ';margin:0.15em 0;">\u25cf ' + esc(probe.Name) + ' \u2014 ' +
+                        esc(probe.Detail || probe.Status) + '</div>';
+                });
+                panel.innerHTML = html;
+            }).catch(function (err) {
+                panel.textContent = 'Could not load health: ' +
+                    (err && err.message ? err.message : err);
+            });
+        });
+    })();
+</script>

@@ -31,6 +31,7 @@ public sealed class DiscordBotService : BackgroundService
     private readonly GamificationCommands? _gamificationCommands;
     private readonly MusicUtilityCommands? _musicUtilityCommands;
     private readonly OnboardingCommands? _onboardingCommands;
+    private readonly HealthCommands? _healthCommands;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly Random _random;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -63,8 +64,9 @@ public sealed class DiscordBotService : BackgroundService
         MusicCommands? musicCommands = null,
         MusicUtilityCommands? musicUtilityCommands = null,
         GamificationCommands? gamificationCommands = null,
-        OnboardingCommands? onboardingCommands = null)
-        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands, gamificationCommands, onboardingCommands)
+        OnboardingCommands? onboardingCommands = null,
+        HealthCommands? healthCommands = null)
+        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands, gamificationCommands, onboardingCommands, healthCommands)
     {
     }
 
@@ -84,13 +86,15 @@ public sealed class DiscordBotService : BackgroundService
         MusicCommands? musicCommands = null,
         MusicUtilityCommands? musicUtilityCommands = null,
         GamificationCommands? gamificationCommands = null,
-        OnboardingCommands? onboardingCommands = null)
+        OnboardingCommands? onboardingCommands = null,
+        HealthCommands? healthCommands = null)
     {
         _ssoCommands = ssoCommands;
         _musicCommands = musicCommands;
         _musicUtilityCommands = musicUtilityCommands;
         _gamificationCommands = gamificationCommands;
         _onboardingCommands = onboardingCommands;
+        _healthCommands = healthCommands;
         _secrets = secrets;
         _gateway = gateway;
         _config = config;
@@ -151,6 +155,7 @@ public sealed class DiscordBotService : BackgroundService
             _musicUtilityCommands?.Register(_commands);
             _gamificationCommands?.Register(_commands);
             _onboardingCommands?.Register(_commands);
+            _healthCommands?.Register(_commands);
         }
 
         var attempt = 0;

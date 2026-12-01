@@ -258,6 +258,14 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// than this are purged at plugin start. Default 365; bounded 1–3650.</summary>
     public int AuditRetentionDays { get; set; } = 365;
 
+    /// <summary>Channel that receives a gateway-outage alert once per
+    /// incident (M6, issue #57). Optional; empty disables alerting.</summary>
+    public string HealthAlertChannelId { get; set; } = string.Empty;
+
+    /// <summary>Seconds the gateway must stay down before the outage
+    /// alert fires (M6, issue #57). Default 120; bounded 30–3600.</summary>
+    public int HealthOutageSeconds { get; set; } = 120;
+
     /// <summary>Discord role ids allowed to approve/reject onboarding
     /// requests (M6, issue #56). Empty = nobody (fail closed).</summary>
     public List<string> OnboardingOwnerRoleIds { get; set; } = new();
@@ -379,6 +387,22 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "AuditRetentionDays must be between 1 and 3650.",
                 new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- Health (M6.4/#57) ---
+        if (!string.IsNullOrEmpty(HealthAlertChannelId) &&
+            !HealthAlertChannelId.All(char.IsAsciiDigit))
+        {
+            yield return new ValidationResult(
+                "HealthAlertChannelId must be a Discord snowflake (digits only).",
+                new[] { nameof(HealthAlertChannelId) });
+        }
+
+        if (HealthOutageSeconds is < 30 or > 3600)
+        {
+            yield return new ValidationResult(
+                "HealthOutageSeconds must be between 30 and 3600.",
+                new[] { nameof(HealthOutageSeconds) });
         }
 
         // --- Onboarding (M6.3/#56) ---
