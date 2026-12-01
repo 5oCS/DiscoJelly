@@ -534,7 +534,7 @@ public class DiscordAuthController : ControllerBase
         return Ok(new { ok = true });
     }
 
-    /// <summary>Request body for POST /Sso/Password.</summary>
+    /// <summary>Request body for POST /DiscordAuth/Password.</summary>
     public sealed record PasswordSetRequest(
         string Token, string Password, string ConfirmPassword);
 

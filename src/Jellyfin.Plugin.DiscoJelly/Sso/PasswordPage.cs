@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.DiscoJelly.Sso;
 /// <summary>
 /// Embedded set-password page (M6.2, issue #55). Server-rendered with no
 /// external assets; the token travels as a hidden field and the form posts
-/// JSON back to <c>/Sso/Password</c>.
+/// JSON back to <c>/DiscordAuth/Password</c>.
 ///
 /// Anti-enumeration: every ticket failure renders the SAME generic error
 /// (unknown, expired, locked and consumed are indistinguishable).
@@ -28,7 +28,7 @@ public static class PasswordPage
             e.target.insertBefore(p, e.target.firstChild);
             return;
           }
-          var res = await fetch('/Sso/Password', {
+          var res = await fetch('/DiscordAuth/Password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

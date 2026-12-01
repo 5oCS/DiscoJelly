@@ -4,7 +4,7 @@
 Runs against a fresh jellyfin/jellyfin:12 container with the packaged
 release zip and proves the event -> session -> stats pipeline live:
 
-  * plugin loads; migrations run at start (log line, schema_version=1)
+  * plugin loads; migrations run at start (log line, schema_version>=1)
   * GamificationEnabled round-trips through the plugin config API
     (the tracking service reads it at host start, so the container is
     restarted after enabling — config persists in the state dir)
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -127,8 +128,24 @@ def db_path() -> Path:
 
 
 def db_query(sql: str, params: tuple = ()) -> list[tuple]:
-    """Read the plugin DB from the host mount (WAL tolerates the writer)."""
-    conn = sqlite3.connect(f"file:{db_path()}?mode=ro", uri=True, timeout=10)
+    """Snapshot-copy the live DB (root-owned WAL) then query the copy.
+
+    The container writes as root; a host-side mode=ro open of a live WAL
+    database needs write access to the -shm file and can hit
+    "attempt to write a readonly database". docker cp runs as the daemon
+    (root), so the copies are hermes-owned and WAL recovery is safe.
+    """
+    snap_dir = STATE / ".dbsnap"
+    if snap_dir.exists():
+        shutil.rmtree(snap_dir, ignore_errors=True)
+    snap_dir.mkdir(parents=True)
+    container_db = "/config/plugins/Jellyfin.Plugin.DiscoJelly/discojelly.db"
+    for suffix in ("", "-wal", "-shm"):
+        r = sh(f"docker cp {CONTAINER}:{container_db}{suffix} "
+               f"{snap_dir / ('discojelly.db' + suffix)}", check_rc=False)
+        if r.returncode != 0 and not suffix:
+            raise RuntimeError(f"docker cp failed: {r.stderr}")
+    conn = sqlite3.connect(snap_dir / "discojelly.db", timeout=10)
     try:
         conn.execute("PRAGMA busy_timeout=5000")
         return conn.execute(sql, params).fetchall()
@@ -215,7 +232,8 @@ def main() -> int:
     check("plugin loads from release zip", bool(loaded))
     logs0 = docker_logs()
     check("migration applied at start (log line)",
-          "DatabaseStartupService" in logs0 and "applied 1 migration" in logs0)
+          "DatabaseStartupService" in logs0 and
+          re.search(r"applied \d+ migration", logs0) is not None)
     check("plugin DB exists with v1 schema",
           db_query("SELECT COUNT(*) FROM schema_version WHERE version = 1") == [(1,)])
     check("no load-time exceptions",

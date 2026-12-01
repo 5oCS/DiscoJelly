@@ -395,7 +395,7 @@ public sealed class OnboardingService
         var token = await _passwords.IssueAsync(
             user.Id, "discord:" + approverDiscordId, revokeSessions: true,
             cancellationToken).ConfigureAwait(false);
-        var path = "/Sso/PasswordPage?token=" + Uri.EscapeDataString(token);
+        var path = "/DiscordAuth/PasswordPage?token=" + Uri.EscapeDataString(token);
         var baseUrl = (cfg.PublicBaseUrl ?? string.Empty).TrimEnd('/');
         var url = baseUrl.Length > 0 ? baseUrl + path : path;
         await SafeNotifyAsync(

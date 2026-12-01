@@ -245,7 +245,7 @@ the dashboard's **DiscoJelly** page. Designed from Jellix (GPL-3.0).
   in both directions; codes are consumed atomically (single use).
 - `/discojelly-password [user]` — self (linked) or admin (Manage
   Server, with a username) issues a set-password link. The embedded page
-  (`/Sso/PasswordPage?token=…`) applies it, revokes other sessions when
+  (`/DiscordAuth/PasswordPage?token=…`) applies it, revokes other sessions when
   *Revoke other sessions* is on (default), and locks a ticket after 5
   failed attempts. Links are hashed, single-use, valid
   `PasswordTicketTtlMinutes` (default 30).

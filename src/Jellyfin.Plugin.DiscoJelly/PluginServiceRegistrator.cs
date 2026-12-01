@@ -156,6 +156,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             new Health.ConfigAuditService(
                 provider.GetRequiredService<IPluginConfigProvider>(),
                 provider.GetRequiredService<Audit.AuditLog>()));
+        // NOTE: the health poller is registered AFTER
+        // DatabaseStartupService (below) on purpose — hosted services
+        // start in registration order, and the first poll must not cache
+        // a pre-migration snapshot (observed live as "schema v0").
         serviceCollection.AddHostedService(static provider =>
             new Health.HealthWatchService(
                 provider.GetRequiredService<Health.HealthMonitoringService>()));
@@ -319,12 +323,25 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // M5.1 (#47): plugin database — host-provided SQLite, migrations run
         // once at start via DatabaseStartupService (logged).
-        serviceCollection.AddSingleton(static _ =>
-        {
-            var plugin = Plugin.Instance
-                ?? throw new InvalidOperationException("Plugin.Instance not set before DI registration");
-            return new DiscoJellyDatabase(Path.Combine(plugin.DataFolderPath, "discojelly.db"));
-        });
+        // Path resolution is DEFERRED to first use: Jellyfin 12 builds
+        // part of this graph in Program.StartServer before Plugin.Instance
+        // exists (M6.7 lesson — the eager read crashed startup).
+        serviceCollection.AddSingleton(static provider =>
+            new DiscoJellyDatabase(() =>
+            {
+                if (Plugin.Instance?.DataFolderPath is { } folder)
+                {
+                    return Path.Combine(folder, "discojelly.db");
+                }
+
+                // Same layout as BasePlugin.DataFolderPath
+                // ({PluginsPath}/{AssemblyName}) for the rare pre-plugin use.
+                var paths = provider.GetRequiredService<
+                    MediaBrowser.Common.Configuration.IApplicationPaths>();
+                return Path.Combine(
+                    paths.DataPath, "plugins",
+                    "Jellyfin.Plugin.DiscoJelly", "discojelly.db");
+            }));
         serviceCollection.AddSingleton<DiscoJellyMigrator>();
         serviceCollection.AddSingleton(static provider => new Audit.AuditLog(
             provider.GetRequiredService<Data.DiscoJellyDatabase>(),
@@ -332,6 +349,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetService<TimeProvider>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Audit.AuditLog>>()));
         serviceCollection.AddHostedService<DatabaseStartupService>();
+        serviceCollection.AddHostedService(static provider =>
+            new Health.HealthWatchService(
+                provider.GetRequiredService<Health.HealthMonitoringService>()));
 
         // M5 gamification (#50): achievements evaluate on every stats write,
         // so the service is the tracking hook's IAchievementUnlockSink.

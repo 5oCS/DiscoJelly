@@ -213,7 +213,7 @@ public sealed class PasswordTicketTests : IDisposable
         Assert.Contains("id=\"token\"", html);
         Assert.Contains("value=\"tok-abc\"", html);
         Assert.Contains("id=\"pwform\"", html);
-        Assert.Contains("/Sso/Password", html);
+        Assert.Contains("/DiscordAuth/Password", html);
     }
 
     [Fact]

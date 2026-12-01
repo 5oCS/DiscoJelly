@@ -110,10 +110,22 @@ public sealed class HealthMonitoringService
         }
 
         var snapshot = new HealthSnapshot(results, now);
-        lock (_gate)
+
+        // Never cache a pre-migration snapshot: hosted start order is not
+        // guaranteed across hosts, and a cached "migrations pending" would
+        // shadow the real schema for the whole 30 s window (seen live).
+        var pendingMigrations = results.Any(p =>
+            p.Name == "database" &&
+            p.Status == HealthStatus.Degraded &&
+            p.Detail is not null &&
+            p.Detail.StartsWith("migrations pending", StringComparison.Ordinal));
+        if (!pendingMigrations)
         {
-            _cache = snapshot;
-            _cacheAt = now;
+            lock (_gate)
+            {
+                _cache = snapshot;
+                _cacheAt = now;
+            }
         }
 
         await WatchGatewayOutageAsync(snapshot, now, ct).ConfigureAwait(false);

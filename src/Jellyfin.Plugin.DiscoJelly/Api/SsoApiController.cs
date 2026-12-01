@@ -211,7 +211,7 @@ public class SsoApiController : ControllerBase
             ct).ConfigureAwait(false);
 
         var baseUrl = (Request.Scheme + "://" + Request.Host.Value).TrimEnd('/');
-        var url = baseUrl + "/Sso/PasswordPage?token=" + Uri.EscapeDataString(token);
+        var url = baseUrl + "/DiscordAuth/PasswordPage?token=" + Uri.EscapeDataString(token);
         return Ok(new PasswordIssueResponse(user.Username, url));
     }
 

@@ -13,25 +13,83 @@ namespace Jellyfin.Plugin.DiscoJelly.Data;
 /// </summary>
 public sealed class DiscoJellyDatabase
 {
-    private readonly string _connectionString;
+    private readonly Func<string>? _pathResolver;
     private readonly object _initGate = new();
+    private string? _databasePath;
+    private string? _connectionString;
     private bool _providerReady;
 
     public DiscoJellyDatabase(string databasePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        DatabasePath = databasePath;
+        _databasePath = databasePath;
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-        _connectionString = new SqliteConnectionStringBuilder
+        _connectionString = BuildConnectionString(databasePath);
+    }
+
+    /// <summary>
+    /// Early-startup-safe constructor: the path is resolved on FIRST USE.
+    /// Jellyfin 12 constructs part of the plugin's DI graph during
+    /// Program.StartServer — before plugin instances (and therefore
+    /// <c>Plugin.Instance</c>) exist — so the production registration
+    /// defers path resolution instead of reading it in the factory.
+    /// </summary>
+    /// <param name="pathResolver">Returns the absolute discojelly.db path.</param>
+    public DiscoJellyDatabase(Func<string> pathResolver)
+    {
+        ArgumentNullException.ThrowIfNull(pathResolver);
+        _pathResolver = pathResolver;
+    }
+
+    /// <summary>Gets the absolute path of discojelly.db.</summary>
+    public string DatabasePath
+    {
+        get
+        {
+            var existing = Volatile.Read(ref _databasePath);
+            if (existing is not null)
+            {
+                return existing;
+            }
+
+            EnsureInitialized();
+            return Volatile.Read(ref _databasePath)!;
+        }
+    }
+
+    private static string BuildConnectionString(string databasePath) =>
+        new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             DefaultTimeout = 10,
+            // Pooling off: a pooled handle can retain a read snapshot from
+            // BEFORE the startup migrations commit, so a later open would
+            // observe schema_version with table=1 rows=0 (seen live in the
+            // M6 container suite). Fresh handles cost microseconds here.
+            Pooling = false,
         }.ToString();
-    }
 
-    /// <summary>Gets the absolute path of discojelly.db.</summary>
-    public string DatabasePath { get; }
+    private void EnsureInitialized()
+    {
+        if (Volatile.Read(ref _connectionString) is not null)
+        {
+            return;
+        }
+
+        lock (_initGate)
+        {
+            if (_connectionString is not null)
+            {
+                return;
+            }
+
+            var path = _pathResolver!();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Volatile.Write(ref _databasePath, path);
+            Volatile.Write(ref _connectionString, BuildConnectionString(path));
+        }
+    }
 
     /// <summary>
     /// Opens a connection with WAL journaling and a busy timeout and ensures
@@ -41,7 +99,8 @@ public sealed class DiscoJellyDatabase
     /// </summary>
     public SqliteConnection Open()
     {
-        var connection = new SqliteConnection(_connectionString);
+        EnsureInitialized();
+        var connection = new SqliteConnection(Volatile.Read(ref _connectionString)!);
         try
         {
             connection.Open();
@@ -53,13 +112,16 @@ public sealed class DiscoJellyDatabase
             // ships no SQLite binaries at all) and retry once.
             connection.Dispose();
             EnsureProvider();
-            connection = new SqliteConnection(_connectionString);
+            connection = new SqliteConnection(Volatile.Read(ref _connectionString)!);
             connection.Open();
         }
 
         using (var pragma = connection.CreateCommand())
         {
-            pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=10000;";
+            // busy_timeout FIRST: journal_mode=WAL can contend with a
+            // concurrent writer and would otherwise fail with the default
+            // zero-wait busy handler (observed as a live probe failure).
+            pragma.CommandText = "PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL;";
             pragma.ExecuteNonQuery();
         }
 

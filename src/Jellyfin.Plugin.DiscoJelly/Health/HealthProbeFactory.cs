@@ -84,7 +84,7 @@ public static class HealthProbeFactory
 
             new("database", async ct =>
             {
-                var version = await LatestSchemaVersionAsync(database, ct)
+                var (version, note) = await LatestSchemaVersionAsync(database, ct)
                     .ConfigureAwait(false);
                 long size = 0;
                 try
@@ -94,6 +94,16 @@ public static class HealthProbeFactory
                 catch (IOException)
                 {
                     // File may not exist yet before first write; report 0.
+                }
+
+                var expected = Data.DiscoJellyMigrator.ProductionMigrations.Count;
+                if (version < expected)
+                {
+                    // Startup race: anything short of the full chain (0,
+                    // or 1 mid-migration) is reported honestly instead of
+                    // claiming a schema that is not fully there.
+                    return (HealthStatus.Degraded,
+                        (string?) $"migrations pending (schema v{version}{note})");
                 }
 
                 return (HealthStatus.Healthy,
@@ -141,13 +151,47 @@ public static class HealthProbeFactory
             : null;
     }
 
-    private static async Task<long> LatestSchemaVersionAsync(
+    private static async Task<(long Version, string Note)> LatestSchemaVersionAsync(
         DiscoJellyDatabase database, CancellationToken ct)
     {
         await using var connection = database.Open();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_version;";
+        command.CommandText =
+            "SELECT COALESCE(MAX(version), 0) FROM schema_version;";
         var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return result is long version ? version : Convert.ToInt64(result);
+        var version = result switch
+        {
+            null => 0L,
+            long l => l,
+            int i => i,
+            _ => Convert.ToInt64(result)
+        };
+
+        if (version >= 1)
+        {
+            return (version, string.Empty);
+        }
+
+        // Forensics for the pending case: which file did we open, does the
+        // table exist, and how many rows does it hold?
+        await using var probe = connection.CreateCommand();
+        probe.CommandText =
+            "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_version'), " +
+            "(SELECT COUNT(*) FROM schema_version);";
+        long tables = -1, rows = -1;
+        await using (var reader = await probe.ExecuteReaderAsync(ct)
+                         .ConfigureAwait(false))
+        {
+            if (reader.Read())
+            {
+                tables = reader.GetInt64(0);
+                rows = reader.GetInt64(1);
+            }
+        }
+
+        var file = Path.GetFileName(Path.GetDirectoryName(database.DatabasePath)
+                                    ?? "?") + "/" +
+                   Path.GetFileName(database.DatabasePath);
+        return (version, $"file={file} table={tables} rows={rows}");
     }
 }

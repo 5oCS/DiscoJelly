@@ -268,7 +268,7 @@ public sealed class SsoCommands
             return;
         }
 
-        var path = "/Sso/PasswordPage?token=" +
+        var path = "/DiscordAuth/PasswordPage?token=" +
                    Uri.EscapeDataString(token);
         var baseUrl = (_config.Current.PublicBaseUrl ?? string.Empty)
             .TrimEnd('/');

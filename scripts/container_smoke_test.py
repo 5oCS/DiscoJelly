@@ -207,7 +207,10 @@ def main() -> int:
           f"HTTP {status} {text[:160]}")
     check("state is Stopped before token set", admin_status.get("State") == "Stopped",
           str(admin_status.get("State")))
-    check("6 placeholder commands registered", admin_status.get("RegisteredCommands") == 6,
+    # M1 shipped 6 placeholders; M2-M6 registered the real command set —
+    # assert the floor, not the M1-era exact count.
+    check("commands registered (>= M1's 6)",
+          (admin_status.get("RegisteredCommands") or 0) >= 6,
           str(admin_status.get("RegisteredCommands")))
 
     # ---------------------------------------------------------------- token lifecycle
@@ -319,7 +322,7 @@ def main() -> int:
     if token2:
         status, _, text = http("GET", "/DiscoJelly/api/bot/status", token=token2)
         check("status alive after restart",
-              status == 200 and json.loads(text).get("RegisteredCommands") == 6,
+              status == 200 and (json.loads(text).get("RegisteredCommands") or 0) >= 6,
               f"HTTP {status} {text[:120]}")
         # token was cleared pre-restart -> must stay Stopped
         check("stays Stopped after restart (no token)",
