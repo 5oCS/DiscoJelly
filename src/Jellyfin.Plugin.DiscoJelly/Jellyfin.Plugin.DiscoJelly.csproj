@@ -15,8 +15,8 @@
          SQLitePCLRaw 2.1.13.3146 + libe_sqlite3.so (probed in jellyfin:12).
          ExcludeAssets=runtime keeps EVERY SQLite binary out of the plugin
          folder so the process has exactly one copy / one provider state. -->
-    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" ExcludeAssets="runtime" />
-    <PackageReference Include="SQLitePCLRaw.core" Version="2.1.13" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" ExcludeAssets="runtime" />
+    <PackageReference Include="SQLitePCLRaw.core" Version="3.0.5" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <ItemGroup>
