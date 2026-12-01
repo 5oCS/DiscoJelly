@@ -127,8 +127,8 @@ public sealed class SsoCommands
                 issuedTo: guildUser.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .ConfigureAwait(false);
 
-            var minutes = AccountLinkService.CodeTtl.TotalMinutes
-                .ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            var minutes = _config.Current.LinkCodeTtlMinutes.ToString(
+                "0", System.Globalization.CultureInfo.InvariantCulture);
             await interaction.RespondAsync(
                 "Link code for **" + user.Username + "**: `" + code + "`\n" +
                 "It expires in " + minutes + " minutes and works once. " +
@@ -257,8 +257,9 @@ public sealed class SsoCommands
         try
         {
             token = await _tickets.IssueAsync(
-                user!.Id, actor, revokeSessions: true, CancellationToken.None)
-                .ConfigureAwait(false);
+                user!.Id, actor,
+                revokeSessions: _config.Current.PasswordRevokeSessionsDefault,
+                CancellationToken.None).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {

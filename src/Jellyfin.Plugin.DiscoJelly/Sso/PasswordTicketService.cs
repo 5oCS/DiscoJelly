@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.DiscoJelly.Audit;
+using Jellyfin.Plugin.DiscoJelly.Configuration;
 using Jellyfin.Plugin.DiscoJelly.Data;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
@@ -33,11 +34,15 @@ public sealed class PasswordTicketService
     public const string InvalidTicketMessage =
         "That password link is invalid or expired.";
 
-    private static readonly TimeSpan TicketTtl = TimeSpan.FromMinutes(30);
+    // Ticket lifetime is config-driven (PasswordTicketTtlMinutes, M6.7);
+    // was a 30-minute const.
+    private TimeSpan TicketTtl =>
+        TimeSpan.FromMinutes(_config.Current.PasswordTicketTtlMinutes);
     private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(15);
     private const int MaxAttempts = 5;
 
     private readonly DiscoJellyDatabase _db;
+    private readonly IPluginConfigProvider _config;
     private readonly IUserManager _users;
     private readonly ISessionManager _sessions;
     private readonly AuditLog _audit;
@@ -48,6 +53,7 @@ public sealed class PasswordTicketService
     /// <summary>Initializes a new instance of the <see cref="PasswordTicketService"/> class.</summary>
     public PasswordTicketService(
         DiscoJellyDatabase db,
+        IPluginConfigProvider config,
         IUserManager users,
         ISessionManager sessions,
         AuditLog audit,
@@ -56,10 +62,12 @@ public sealed class PasswordTicketService
         RateLimiting.OperationRateLimiter? limiter = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(audit);
         _db = db;
+        _config = config;
         _users = users;
         _sessions = sessions;
         _audit = audit;

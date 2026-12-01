@@ -44,7 +44,7 @@ public sealed class DiscordAuthControllerTests
                 Path.Combine(_dir, "harness.db"));
             new Jellyfin.Plugin.DiscoJelly.Data.DiscoJellyMigrator(_db).Migrate();
             Tickets = new PasswordTicketService(
-                _db, Users, Sessions,
+                _db, Config, Users, Sessions,
                 new Jellyfin.Plugin.DiscoJelly.Audit.AuditLog(
                     _db, Config, null, NullLogger<Jellyfin.Plugin.DiscoJelly.Audit.AuditLog>.Instance));
 

@@ -228,3 +228,73 @@ announce-once.
   spanning midnight lands in the window where it closed.
 - The per-user command cooldown is in-memory (resets on restart) until
   M6.5's shared cooldown.
+
+## Accounts & Administration (M6)
+
+Discord-native accounts: linking, password self-service, guided
+onboarding, health monitoring and an audit trail — all configurable from
+the dashboard's **DiscoJelly** page. Designed from Jellix (GPL-3.0).
+
+### Linking (M6.1)
+
+- `/discojelly-linkcode <user>` (Manage Server) — mints a one-time code
+  for a Jellyfin user; valid `LinkCodeTtlMinutes` (default 10), shown
+  once, stored only as a SHA-256 hash.
+- `/discojelly-linkclaim <code>` — any Discord member claims a code,
+  binding their identity to that Jellyfin account. Uniqueness is enforced
+  in both directions; codes are consumed atomically (single use).
+- `/discojelly-password [user]` — self (linked) or admin (Manage
+  Server, with a username) issues a set-password link. The embedded page
+  (`/Sso/PasswordPage?token=…`) applies it, revokes other sessions when
+  *Revoke other sessions* is on (default), and locks a ticket after 5
+  failed attempts. Links are hashed, single-use, valid
+  `PasswordTicketTtlMinutes` (default 30).
+
+### Onboarding (M6.3)
+
+1. A member runs `/discojelly-request-access`.
+2. The configured **owner roles** get a DM with ✅ Approve / ❌ Reject
+   buttons (fallback: the **review channel** if DMs are closed).
+3. Approve creates a non-admin Jellyfin user (username from Discord with
+   a collision suffix), links it directly, applies the M2.6 role
+   mapping, grants **Default library IDs** when the mapping grants none,
+   and DMs the requester their password setup link.
+4. Reject DMs the requester (optional reason) and starts the
+   **rejection cooldown** (default 24 h). Pending requests expire after
+   **expiry hours** (default 48) with a notice.
+
+Every transition lands in the audit log; button clicks are spoof-guarded
+(owner roles only) and idempotent.
+
+### Health & audit (M6.4 / M6.6)
+
+- **Health section** → *Refresh snapshot* shows per-subsystem probes
+  (gateway + latency, voice, queue, playback recency, presence, database,
+  ffmpeg, secrets), cached 30 s server-side.
+- `/discojelly-health` — same snapshot, ephemeral, admin-only
+  (admin role, onboarding-owner role, or Manage Server).
+- **Outage alert**: when the gateway stays down past
+  *Outage alert threshold* (default 120 s), one message is posted to
+  *Outage alert channel* per incident.
+- `/discojelly-audit [count]` — recent audit entries (admin-only).
+  Every link, password, onboarding and config change is recorded;
+  details pass a redaction filter (tokens, JWTs, key=value secrets) so
+  secrets provably never reach the table. Retention:
+  *Audit retention days* (default 365), purged at startup.
+
+### Rate limits (M6.5)
+
+One in-memory sliding-window limiter (single-node; HA deployments need a
+shared store): `onboarding_request` 5/h, `link_claim` 3/10 min,
+`password_issue` 5/h, `personal_command` 1/5 s per user — overridable in
+the config JSON under `RateLimits`. In-flight Discord sends are capped by
+`DiscordApiMaxConcurrency` (default 4).
+
+### Admin notes
+
+- `PublicBaseUrl` must be set for Discord commands to hand out absolute
+  links (password pages); otherwise they send relative paths.
+- Fail-closed defaults: empty owner roles = nobody can approve
+  onboarding; the bot never grants admin through onboarding.
+- `admin_config_change` audit rows record which properties changed
+  (names only, never values).

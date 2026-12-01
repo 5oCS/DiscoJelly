@@ -21,7 +21,9 @@ namespace Jellyfin.Plugin.DiscoJelly.Sso;
 public sealed class AccountLinkService
 {
     /// <summary>Link-code lifetime (issue #54: 10 minutes).</summary>
-    public static readonly TimeSpan CodeTtl = TimeSpan.FromMinutes(10);
+    /// <summary>Link-code lifetime, config-driven (LinkCodeTtlMinutes,
+    /// M6.7). Was a 10-minute const.</summary>
+    public TimeSpan CodeTtl => TimeSpan.FromMinutes(_config.Current.LinkCodeTtlMinutes);
 
     // Crockford-style alphabet minus ambiguous I, L, O, U, 0, 1.
     private const string CodeAlphabet = "23456789ABCDEFGHJKMNPQRSTVWXYZ";

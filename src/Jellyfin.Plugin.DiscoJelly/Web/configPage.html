@@ -528,6 +528,20 @@
             <details class="verticalSection">
                 <summary class="sectionTitle" style="cursor: pointer;">Health <span class="secondaryText">— M6.4</span></summary>
                 <div class="inputContainer">
+                    <label class="inputLabel" for="HealthAlertChannelId">Outage alert channel id</label>
+                    <input id="HealthAlertChannelId" name="HealthAlertChannelId" type="text"
+                           is="emby-input" pattern="[0-9]*" placeholder="Discord channel snowflake" />
+                    <div class="fieldDescription">
+                        Channel that receives one alert per gateway outage incident (empty = no alerts).
+                    </div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="HealthOutageSeconds">Outage alert threshold (seconds)</label>
+                    <input id="HealthOutageSeconds" name="HealthOutageSeconds" type="number"
+                           min="30" max="3600" is="emby-input" />
+                    <div class="fieldDescription">Gateway must stay down this long before alerting (default 120).</div>
+                </div>
+                <div class="inputContainer">
                     <button is="emby-button" type="button" class="raised emby-button"
                             id="HealthRefreshBtn">Refresh snapshot</button>
                     <div id="HealthPanel" class="fieldDescription" style="margin-top: 0.6em;">
@@ -547,6 +561,90 @@
                     <div class="fieldDescription">
                         Discord account linking with single-use password tickets, guided onboarding for new
                         users, health monitoring, audit logging, and admin controls. Designed from Jellix (GPL-3.0).
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PublicBaseUrl">Public base URL</label>
+                    <input id="PublicBaseUrl" name="PublicBaseUrl" type="text" is="emby-input"
+                           placeholder="https://jellyfin.example" />
+                    <div class="fieldDescription">
+                        Absolute URL Discord commands use for links they hand out (set-password pages).
+                        Must start with http:// or https://. Empty = commands send relative paths.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="OnboardingOwnerRoleIds">Onboarding owner role ids (one snowflake per line)</label>
+                    <textarea id="OnboardingOwnerRoleIds" name="OnboardingOwnerRoleIds" rows="3"
+                              is="emby-input" spellcheck="false"
+                              placeholder="role id&#10;role id"></textarea>
+                    <div class="fieldDescription">
+                        Discord role ids allowed to approve/reject /discojelly-request-access.
+                        Empty = nobody can decide (fail closed).
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="OnboardingReviewChannelId">Onboarding review channel id</label>
+                    <input id="OnboardingReviewChannelId" name="OnboardingReviewChannelId" type="text"
+                           is="emby-input" pattern="[0-9]*" placeholder="Discord channel snowflake" />
+                    <div class="fieldDescription">
+                        Fallback channel for the review message when DMs to owner roles fail.
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="RequestExpiryHours">Pending request expiry (hours)</label>
+                    <input id="RequestExpiryHours" name="RequestExpiryHours" type="number"
+                           min="1" max="720" is="emby-input" />
+                    <div class="fieldDescription">Auto-expire unreviewed requests (default 48).</div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="OnboardingCooldownHours">Rejection cooldown (hours)</label>
+                    <input id="OnboardingCooldownHours" name="OnboardingCooldownHours" type="number"
+                           min="0" max="720" is="emby-input" />
+                    <div class="fieldDescription">Wait before a rejected requester may re-apply (default 24, 0 = off).</div>
+                </div>
+
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="LinkCodeTtlMinutes">Link code TTL (minutes)</label>
+                    <input id="LinkCodeTtlMinutes" name="LinkCodeTtlMinutes" type="number"
+                           min="1" max="120" is="emby-input" />
+                    <div class="fieldDescription">Lifetime of /discojelly-linkcode codes (default 10).</div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel" for="PasswordTicketTtlMinutes">Password link TTL (minutes)</label>
+                    <input id="PasswordTicketTtlMinutes" name="PasswordTicketTtlMinutes" type="number"
+                           min="5" max="1440" is="emby-input" />
+                    <div class="fieldDescription">Lifetime of set-password links (default 30).</div>
+                </div>
+
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="PasswordRevokeSessionsDefault" name="PasswordRevokeSessionsDefault"
+                               type="checkbox" is="emby-checkbox" />
+                        <span>Revoke other sessions when a password link is used (default)</span>
+                    </label>
+                    <div class="fieldDescription">
+                        Kick the user's other devices after they set a new password.
+                    </div>
+                </div>
+            </details>
+
+            <!-- ===================== Audit (M6.6) ===================== -->
+            <details class="verticalSection">
+                <summary class="sectionTitle" style="cursor: pointer;">Audit <span class="secondaryText">— M6.6</span></summary>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="AuditRetentionDays">Retention (days)</label>
+                    <input id="AuditRetentionDays" name="AuditRetentionDays" type="number"
+                           min="1" max="3650" is="emby-input" />
+                    <div class="fieldDescription">
+                        Audit rows older than this are purged at plugin start (default 365).
+                        Review the trail in Discord with /discojelly-audit.
                     </div>
                 </div>
             </details>

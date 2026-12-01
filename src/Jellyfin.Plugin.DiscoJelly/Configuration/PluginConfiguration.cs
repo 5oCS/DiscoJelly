@@ -266,6 +266,18 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// alert fires (M6, issue #57). Default 120; bounded 30–3600.</summary>
     public int HealthOutageSeconds { get; set; } = 120;
 
+    /// <summary>Lifetime of a link code in minutes (M6, issue #54).
+    /// Default 10; bounded 1–120.</summary>
+    public int LinkCodeTtlMinutes { get; set; } = 10;
+
+    /// <summary>Lifetime of a set-password ticket in minutes (M6,
+    /// issue #55). Default 30; bounded 5–1440.</summary>
+    public int PasswordTicketTtlMinutes { get; set; } = 30;
+
+    /// <summary>Whether /discojelly-password tickets revoke the user's
+    /// other sessions when applied (M6, issue #55). Default true.</summary>
+    public bool PasswordRevokeSessionsDefault { get; set; } = true;
+
     /// <summary>Per-operation rate-limit overrides (M6, issue #58);
     /// empty = built-in defaults.</summary>
     public List<RateLimitOverride> RateLimits { get; set; } = new();
@@ -395,6 +407,21 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "AuditRetentionDays must be between 1 and 3650.",
                 new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- Linking / password tickets (M6.1-6.2) ---
+        if (LinkCodeTtlMinutes is < 1 or > 120)
+        {
+            yield return new ValidationResult(
+                "LinkCodeTtlMinutes must be between 1 and 120.",
+                new[] { nameof(LinkCodeTtlMinutes) });
+        }
+
+        if (PasswordTicketTtlMinutes is < 5 or > 1440)
+        {
+            yield return new ValidationResult(
+                "PasswordTicketTtlMinutes must be between 5 and 1440.",
+                new[] { nameof(PasswordTicketTtlMinutes) });
         }
 
         // --- Rate limits (M6.5/#58) ---

@@ -43,7 +43,7 @@ public sealed class PasswordTicketTests : IDisposable
         _clock = new FakeClock(Start);
         _audit = new AuditLog(_db, _config, _clock, NullLogger<AuditLog>.Instance);
         _tickets = new PasswordTicketService(
-            _db, _users, _sessions, _audit, _clock);
+            _db, _config, _users, _sessions, _audit, _clock);
     }
 
     public void Dispose() => Directory.Delete(_dir, true);

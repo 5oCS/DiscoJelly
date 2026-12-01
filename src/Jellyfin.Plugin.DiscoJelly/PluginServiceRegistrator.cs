@@ -113,6 +113,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(static provider =>
             new PasswordTicketService(
                 provider.GetRequiredService<Data.DiscoJellyDatabase>(),
+                provider.GetRequiredService<IPluginConfigProvider>(),
                 provider.GetRequiredService<IUserManager>(),
                 provider.GetRequiredService<ISessionManager>(),
                 provider.GetRequiredService<Audit.AuditLog>(),

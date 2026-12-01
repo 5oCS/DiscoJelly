@@ -53,7 +53,7 @@ public sealed class OnboardingTests : IDisposable
         _links = new SqliteLinkStore(
             _db, () => _dir, NullLogger<SqliteLinkStore>.Instance);
         _passwords = new PasswordTicketService(
-            _db, _users, Substitute.For<ISessionManager>(), _audit, _clock);
+            _db, _config, _users, Substitute.For<ISessionManager>(), _audit, _clock);
 
         _config.Config.OnboardingOwnerRoleIds.Add(OwnerRole);
 
