@@ -37,6 +37,17 @@ jobs:
           --logger "trx;LogFileName=test-results.trx"
           --results-directory TestResults
 
+      # Release-engineering checks as plain python (M7.1/#61, M7.2/#62,
+      # M7.4/#64): version logic, manifest validation incl. a negative
+      # corrupt-manifest case, changelog rendering, and the README-vs-
+      # registry command proof (which also verifies the real README).
+      - name: Release script checks (plain python)
+        run: |
+          python3 scripts/check_version.py --selftest
+          python3 scripts/manifest.py --selftest
+          python3 scripts/changelog.py --selftest
+          python3 scripts/check_readme_commands.py --selftest
+
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: failure()
