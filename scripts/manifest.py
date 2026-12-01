@@ -40,6 +40,55 @@ def read_version(props_file: Path | None = None) -> str:
     return match.group(1).strip()
 
 
+def _timestamp() -> str:
+    """UTC timestamp; SOURCE_DATE_EPOCH fixes it for reproducible builds."""
+    import os
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        return datetime.fromtimestamp(int(epoch), timezone.utc)\
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def selftest() -> int:
+    """Plain-python validation tests incl. the negative case (M7.2)."""
+    failures = 0
+
+    def expect(condition: bool, label: str) -> None:
+        nonlocal failures
+        if condition:
+            print(f"  [ok] {label}")
+        else:
+            failures += 1
+            print(f"  [FAIL] {label}")
+
+    good = build_manifest(PLUGIN_ID, PLUGIN_NAME, read_version(), "notes")
+    expect(validate(good) == [], "generated manifest validates clean")
+
+    corrupt = dict(good)
+    corrupt["id"] = "something.else"
+    corrupt["name"] = "Other"
+    corrupt["versions"] = [
+        {"version": "not-a-version", "changelog": "", "targetAbi": "9.9"}]
+    problems = validate(corrupt)
+    expect(any("id" in p for p in problems), "wrong id reported (negative case)")
+    expect(any("name" in p for p in problems), "wrong name reported")
+    expect(any("bad version" in p for p in problems), "bad version reported")
+    expect(any("missing changelog" in p for p in problems), "empty changelog reported")
+    expect(any("targetAbi" in p for p in problems), "bad targetAbi reported")
+
+    missing = dict(good)
+    del missing["name"]
+    expect(any("missing key: name" in p for p in validate(missing)),
+           "missing required key reported")
+
+    expect(build_manifest(PLUGIN_ID, PLUGIN_NAME, "9.9.9", "n")
+           ["versions"][0]["version"] == "9.9.9", "version flows in")
+
+    print(f"selftest: {'FAILED' if failures else 'passed'} ({failures} failures)")
+    return 1 if failures else 0
+
+
 def build_manifest(plugin_id: str, name: str, version: str, changelog: str) -> dict:
     """Build the manifest document (pure function — unit-testable)."""
     return {
@@ -47,7 +96,7 @@ def build_manifest(plugin_id: str, name: str, version: str, changelog: str) -> d
         "name": name,
         "overview": PLUGIN_OVERVIEW,
         "targetAbi": TARGET_ABI,
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "timestamp": _timestamp(),
         "versions": [
             {
                 "version": version,
@@ -126,6 +175,10 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--output", type=Path, help="generate manifest to this path")
     group.add_argument("--check", type=Path, help="validate an existing manifest")
+    group.add_argument("--validate", type=Path, metavar="FILE",
+                       help="alias of --check (M7.2 spec wording)")
+    group.add_argument("--selftest", action="store_true",
+                       help="run embedded validation tests (plain python)")
     parser.add_argument(
         "--changelog",
         default="See https://github.com/5oCS/DiscoJelly/releases",
@@ -133,10 +186,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.output:
+    if args.selftest:
+        sys.exit(selftest())
+    elif args.output:
         generate(args.output, args.changelog)
     else:
-        check(args.check)
+        check(args.check if args.check is not None else args.validate)
 
 
 if __name__ == "__main__":

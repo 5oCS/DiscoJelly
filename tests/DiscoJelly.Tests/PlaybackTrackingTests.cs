@@ -95,10 +95,15 @@ public sealed class PlaybackTrackingTests : IDisposable
 
     private static async Task WaitFor(Func<bool> condition, string what)
     {
-        // 10 s budget (was 3 s): under parallel-suite load the writer loop
-        // can be starved of pool threads for seconds; the exact-value
-        // assertions below still catch any real drift.
-        for (var i = 0; i < 500; i++)
+        // 30 s budget (was 10 s, was 3 s): the wait is not about slow
+        // code — every value assertion below is deterministic — but about
+        // wall-clock drift on shared storage. Measured on this host, one
+        // SQLite commit ranges from ~2 ms (idle) to 20-90 ms (background
+        // load on the hypervisor), so draining 101 events is ~0.2 s idle
+        // or up to ~13 s under I/O pressure. 30 s covers the observed
+        // slow-disk tail; a genuinely stuck writer still fails fast enough
+        // to keep CI useful.
+        for (var i = 0; i < 1500; i++)
         {
             if (condition())
             {

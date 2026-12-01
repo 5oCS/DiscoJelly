@@ -2,61 +2,64 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
+      # 1. Tag/version gate FIRST (M7.1 / #61) — a mismatched tag must
+      #    fail before any build work starts, loudly and cheaply.
       - uses: actions/checkout@v4
+      - name: Check tag matches Directory.Build.props
+        run: python3 scripts/check_version.py "${GITHUB_REF_NAME}"
 
-      - uses: actions/setup-dotnet@v4
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
-      - name: Verify tag matches Directory.Build.props version
-        run: |
-          PROP_VERSION=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          echo "Directory.Build.props: $PROP_VERSION  tag: $TAG_VERSION"
-          if [ "$PROP_VERSION" != "$TAG_VERSION" ]; then
-            echo "::error::Tag v$TAG_VERSION does not match Directory.Build.props Version $PROP_VERSION"
-            exit 1
-          fi
-
-      - name: Restore
-        run: dotnet restore DiscoJelly.sln
-
-      - name: Build
-        run: dotnet build DiscoJelly.sln -c Release --no-restore
+      - name: Restore & build
+        run: dotnet build DiscoJelly.sln -c Release -warnaserror
 
       - name: Test
-        run: >
-          dotnet test DiscoJelly.sln -c Release --no-build
-          --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test DiscoJelly.sln -c Release --no-build
+
+      # Reproducible artifacts (M7.2): fix all entry timestamps to the
+      # release commit's committer time.
+      - name: Fix SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
       - name: Generate manifest
-        run: python3 scripts/manifest.py --output dist/manifest.json
+        run: |
+          python3 scripts/manifest.py --output dist/manifest.json \
+            --changelog "See https://github.com/5oCS/DiscoJelly/releases/tag/${GITHUB_REF_NAME}"
 
-      - name: Validate manifest
-        run: python3 scripts/manifest.py --check dist/manifest.json
+      - name: Validate manifest against embedded schema
+        run: python3 scripts/manifest.py --validate dist/manifest.json
 
-      - name: Package zip
+      - name: Package zip (deterministic timestamps)
         run: python3 scripts/package.py --output dist
 
-      - name: Create draft release
+      # Release body generated from issues closed since the previous tag
+      # (M7.2 / #62); first release covers everything.
+      - name: Generate release notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PREV=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          python3 scripts/changelog.py "${GITHUB_REF_NAME#v}" --since "$PREV" > dist/release-body.md
+          echo "--- release body ---"; cat dist/release-body.md
+
+      - name: Create Draft Release
         uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
-            dist/*.zip
+            dist/DiscoJelly-*.zip
             dist/manifest.json
-          body_path: docs/release-notes.md
+          body_path: dist/release-body.md

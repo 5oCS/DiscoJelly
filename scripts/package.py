@@ -16,7 +16,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -93,10 +95,13 @@ def collect_files(build_dir: Path) -> list[tuple[Path, str]]:
                 add(candidate, name)
                 break
 
+    missing_docs = [name for name in DOC_FILES if not (REPO_ROOT / name).is_file()]
+    if missing_docs:
+        # M7.5 compliance: LICENSE / README / THIRD-PARTY-NOTICES are
+        # requirements, not best-effort extras — refuse to ship without them.
+        raise SystemExit(f"error: required documentation missing: {missing_docs}")
     for name in DOC_FILES:
-        path = REPO_ROOT / name
-        if path.is_file():
-            add(path, name)
+        add(REPO_ROOT / name, name)
 
     if not any(arcname == "Jellyfin.Plugin.DiscoJelly.dll" for _, arcname in entries):
         raise SystemExit("error: Jellyfin.Plugin.DiscoJelly.dll missing from build output")
@@ -104,11 +109,23 @@ def collect_files(build_dir: Path) -> list[tuple[Path, str]]:
     return entries
 
 
+def zip_date_time(entry: Path) -> tuple[int, ...]:
+    """Entry timestamp: SOURCE_DATE_EPOCH when set (reproducible builds,
+    M7.2), otherwise the source file's mtime (local convenience)."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        return time.gmtime(int(epoch))[:6]
+    return time.localtime(entry.stat().st_mtime)[:6]
+
+
 def build_zip(entries: list[tuple[Path, str]], dest: Path) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for source, arcname in entries:
-            zf.write(source, arcname)
+            info = zipfile.ZipInfo(arcname, date_time=zip_date_time(source))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, source.read_bytes())
     return dest
 
 

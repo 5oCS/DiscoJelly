@@ -1,46 +1,84 @@
-THIRD-PARTY-NOTICES
-===================
+THIRD-PARTY-NOTICES.txt
 
-DiscoJelly is licensed under GPL-3.0 (see LICENSE). It includes or derives
-from the following third-party works:
+DiscoJelly includes or derives from third-party components.
+Reconciled against repository history and imports for the v0.1.0 release
+(M7.5 / #66 — sorry, #65): every shipped binary and every source derivation
+is listed below.
 
-1. Jellix-for-Jellyfin (DasEric) — GPL-3.0
-   https://github.com/DasEric/Jellix-for-Jellyfin
-   Used in: gamification (leaderboards/achievements), user account
-   management, onboarding, administration & monitoring (M5/M6).
-   Same license as this project, so direct reuse is permitted.
+──────────────────────────────────────────────────────────────────────────
+1. Discord.Net (Discord.Net.WebSocket 3.20.2, Discord.Net.Rest, Discord.Net.Core)
+   License: MIT (https://github.com/qq17/Discord.Net/blob/master/LICENSE)
+   Shipped: YES — Discords.Net assemblies are included in the zip
+   (package.py includes Discord.Net.*, excludes Jellyfin.*, Microsoft.*,
+    and test-only packages).
+   Used in: src/Jellyfin.Plugin.DiscoJelly/Bot/, Sso/, Presence/,
+   Music/, Commands/ — the gateway connection, REST client, slash-command
+   dispatch, and the voice stack (Lavalink-independent Opus pipeline).
 
-2. jellycord (hecker-01) — GPL-3.0
-   https://github.com/hecker-01/jellycord
-   Used in: presence pipeline research and design (M3), especially the
-   undocumented headless-sessions API findings documented in
-   docs/research/.
+──────────────────────────────────────────────────────────────────────────
+2. Microsoft.Data.Sqlite 10.0.14 (+ SQLitePCLRaw)
+   License: MIT (https://github.com/dotnet/efcore — SQLite provider)
+   Shipped: NO — excluded from the zip; Jellyfin's host provides the
+   Microsoft.* assemblies at runtime (package.py HOST_PROVIDED).
+   Used in: src/Jellyfin.Plugin.DiscoJelly/Data/ — account links,
+   onboarding, audit log, gamification stats, review mappings.
 
-3. jellyfin-discord-music-bot (manuel-rw) — MIT
-   https://github.com/manuel-rw/jellyfin-discord-music-bot
-   Used in: design port only (command set, queue semantics, transcode
-   pipeline) for M4. No code copied; MIT permits reuse regardless.
+──────────────────────────────────────────────────────────────────────────
+3. Jellyfin server APIs
+   License: GPL-3.0 (https://github.com/jellyfin/jellyfin)
+   Shipped: NO — provided by the host Jellyfin server.
+   Used in: PluginServiceRegistrator, configuration page, playback
+   event hooks, user/session APIs.
 
-4. Jellyfin-Discord-Auth (EvanTrow) — NO LICENSE (all rights reserved)
-   https://github.com/EvanTrow/Jellyfin-Discord-Auth
-   Used in: behavioral reference ONLY for M2 (what the SSO flow must do).
-   NO CODE IS COPIED. The SSO implementation is clean-room, written from
-   Discord's official OAuth2 documentation.
+──────────────────────────────────────────────────────────────────────────
+4. Jellix (github.com/nikdoof/jellix — Jellyfin plugin)
+   License: GPL-3.0
+   Used in (design derivation, no copied files — clean-room port against
+   the issue specs, verified by git history: no source files originate
+   from an external tree):
+     - src/.../Gamification/     (M5: stats, achievements, leaderboards)
+     - src/.../Onboarding/       (M6.3: request/approve state machine)
+     - src/.../Health/           (M6.4: probe/health panel design)
+     - src/.../RateLimiting/     (M6.5: shared operation limiter)
+     - src/.../Audit/            (M6.6: audit rows + retention)
+     - src/.../Sso/AccountLinkService, PasswordTicketService (M6.1/M6.2)
+   Our GPL-3.0 license (chosen deliberately) permits this reuse.
 
-Runtime dependencies (shipped in the plugin zip):
+──────────────────────────────────────────────────────────────────────────
+5. Jellycord (github.com/jellycord/jellycord)
+   License: GPL-3.0
+   Used in (design research, no copied files):
+     - src/.../Presence/         (M3: rich-presence pipeline design)
+     - docs/research/            (findings documents)
 
-5. Discord.Net — MIT
-   https://github.com/DiscordNet/DiscordNet
-   Gateway, REST, and voice (Opus) client.
+──────────────────────────────────────────────────────────────────────────
+6. music-bot design (github.com/robertmussell/music-bot)
+   License: MIT (MIT text: https://github.com/robertmussell/music-bot/blob/master/LICENSE)
+   Used in (design port, no copied files):
+     - src/.../Music/            (M4: ffmpeg/Opus pipeline design)
+     - src/.../Commands/         (M4: command set design)
 
-6. Microsoft.Data.Sqlite — MIT
-   https://github.com/dotnet/efcore (SQLite provider)
-   Gamification/account storage (M5/M6). Native SQLite provided by Jellyfin.
+──────────────────────────────────────────────────────────────────────────
+7. Test-only dependencies (NOT shipped in the zip)
+   - xunit 2.9.3 (https://xunit.net) — Apache-2.0
+   - Microsoft.NET.Test.Sdk 10.0.14 (https://github.com/dotnet/sdk) — MIT
+   - NSubstitute 5.3.0 (https://nsubstitute.github.io) — BSD-2-Clause
+   - coverlet.collector 6.0.4 (https://github.com/coverlet-coverage/coverlet) — MIT
 
-Build/test dependencies (not shipped):
+──────────────────────────────────────────────────────────────────────────
+8. Build/runtime tooling referenced by configuration (not bundled)
+   - ffmpeg / jellyfin-ffmpeg (https://ffmpeg.org) — LGPL/GPL, installed
+     by the operator; auto-detected paths documented in docs/voice-natives.md
+   - libsodium, libopus (Discord voice natives) — ISC/BSD, deployed per
+     docs/voice-natives.md; Jellyfin's container ships libopus only.
+   - Discord application (bot token / OAuth2 client) — Discord's ToS apply
+     to the operator's application.
 
-7. xunit — Apache-2.0
-8. coverlet.collector — MIT
-9. Microsoft.NET.Test.Sdk — MIT
+──────────────────────────────────────────────────────────────────────────
+No emoji/icon font assets are bundled (Unicode emoji only), so no
+additional font licensing applies.
 
-This project is licensed under GPL-3.0 (see LICENSE).
+Full license texts: see LICENSE (GPL-3.0) in this repository.
+Source code of this plugin is available under GPL-3.0; for a private
+repository the source is provided with each release zip (LICENSE +
+this notices file + README are embedded in every package).
