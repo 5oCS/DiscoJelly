@@ -41,7 +41,7 @@ def check_milestone_tokens(web_dir: Path) -> list[str]:
     for path in sorted(web_dir.glob("*")):
         if path.suffix not in (".html", ".js"):
             continue
-        for lineno, line in enumerate(path.read_text().splitlines(), 1):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if MILESTONE_RE.search(line):
                 errors.append(
                     f"{path.name}:{lineno}: milestone marker in UI source: {line.strip()!r}")
@@ -50,7 +50,7 @@ def check_milestone_tokens(web_dir: Path) -> list[str]:
 
 def check_config_structure(config_js: Path) -> list[str]:
     errors = []
-    src = config_js.read_text()
+    src = config_js.read_text(encoding="utf-8")
 
     if "export default function (view)" not in src:
         errors.append(f"{config_js.name}: export default function (view) not found")
@@ -72,8 +72,8 @@ def check_config_structure(config_js: Path) -> list[str]:
 
 def check_element_ids(config_js: Path, config_page: Path) -> list[str]:
     errors = []
-    js = config_js.read_text()
-    html = config_page.read_text()
+    js = config_js.read_text(encoding="utf-8")
+    html = config_page.read_text(encoding="utf-8")
     ids = sorted(set(re.findall(r"querySelector\('#([A-Za-z0-9_-]+)'\)", js)))
     for element_id in ids:
         if f'id="{element_id}"' not in html:
@@ -94,10 +94,10 @@ def check_route_imports(web_dir: Path, plugin_cs: Path) -> list[str]:
     if not plugin_cs.exists():
         return [f"{plugin_cs} not found"]
     registrations = set(re.findall(r'Name = (?:Name \+ )?"([^"]+)"',
-                                   plugin_cs.read_text()))
+                                   plugin_cs.read_text(encoding="utf-8")))
     registrations |= {"DiscoJelly", "DiscoJelly.js", "DiscoJelly.validate.js"}
     for path in sorted(web_dir.glob("*.js")):
-        for name in re.findall(r"name=([A-Za-z0-9._]+)", path.read_text()):
+        for name in re.findall(r"name=([A-Za-z0-9._]+)", path.read_text(encoding="utf-8")):
             # registered as Name + ".js" style concatenations
             candidates = {name, name.removeprefix("DiscoJelly")}
             if not (candidates & registrations or name in registrations):
@@ -105,8 +105,8 @@ def check_route_imports(web_dir: Path, plugin_cs: Path) -> list[str]:
                     f"{path.name}: imports configurationpage?name={name} "
                     f"but Plugin.cs does not register that page")
         # relative JS imports can never resolve (no static file serving)
-        for spec in re.findall(r"from\s+'(\./[^']+)'", path.read_text()) + \
-                re.findall(r"import\('(\./[^']+)'\)", path.read_text()):
+        for spec in re.findall(r"from\s+'(\./[^']+)'", path.read_text(encoding="utf-8")) + \
+                re.findall(r"import\('(\./[^']+)'\)", path.read_text(encoding="utf-8")):
             errors.append(
                 f"{path.name}: relative import {spec!r} 404s under /web/ "
                 f"— use the ConfigurationPage route instead")
@@ -206,6 +206,10 @@ def selftest() -> int:
 
 
 def main() -> int:
+    # Windows runners default stdout to cp1252; messages may contain em-dashes.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selftest", action="store_true",
                         help="run fixture-based checks instead of the real Web/ files")
