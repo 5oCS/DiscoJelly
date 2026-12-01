@@ -32,6 +32,7 @@ public sealed class DiscordBotService : BackgroundService
     private readonly MusicUtilityCommands? _musicUtilityCommands;
     private readonly OnboardingCommands? _onboardingCommands;
     private readonly HealthCommands? _healthCommands;
+    private readonly AuditCommands? _auditCommands;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly Random _random;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -65,8 +66,9 @@ public sealed class DiscordBotService : BackgroundService
         MusicUtilityCommands? musicUtilityCommands = null,
         GamificationCommands? gamificationCommands = null,
         OnboardingCommands? onboardingCommands = null,
-        HealthCommands? healthCommands = null)
-        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands, gamificationCommands, onboardingCommands, healthCommands)
+        HealthCommands? healthCommands = null,
+        AuditCommands? auditCommands = null)
+        : this(secrets, gateway, config, commands, logger, Random.Shared, Task.Delay, ssoCommands, musicCommands, musicUtilityCommands, gamificationCommands, onboardingCommands, healthCommands, auditCommands)
     {
     }
 
@@ -87,7 +89,8 @@ public sealed class DiscordBotService : BackgroundService
         MusicUtilityCommands? musicUtilityCommands = null,
         GamificationCommands? gamificationCommands = null,
         OnboardingCommands? onboardingCommands = null,
-        HealthCommands? healthCommands = null)
+        HealthCommands? healthCommands = null,
+        AuditCommands? auditCommands = null)
     {
         _ssoCommands = ssoCommands;
         _musicCommands = musicCommands;
@@ -95,6 +98,7 @@ public sealed class DiscordBotService : BackgroundService
         _gamificationCommands = gamificationCommands;
         _onboardingCommands = onboardingCommands;
         _healthCommands = healthCommands;
+        _auditCommands = auditCommands;
         _secrets = secrets;
         _gateway = gateway;
         _config = config;
@@ -156,6 +160,7 @@ public sealed class DiscordBotService : BackgroundService
             _gamificationCommands?.Register(_commands);
             _onboardingCommands?.Register(_commands);
             _healthCommands?.Register(_commands);
+            _auditCommands?.Register(_commands);
         }
 
         var attempt = 0;

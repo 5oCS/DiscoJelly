@@ -150,6 +150,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<IPluginConfigProvider>(),
                 provider.GetService<TimeProvider>()));
         serviceCollection.AddSingleton<Commands.HealthCommands>();
+        serviceCollection.AddSingleton<Commands.AuditCommands>();
+        serviceCollection.AddHostedService(static provider =>
+            new Health.ConfigAuditService(
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetRequiredService<Audit.AuditLog>()));
         serviceCollection.AddHostedService(static provider =>
             new Health.HealthWatchService(
                 provider.GetRequiredService<Health.HealthMonitoringService>()));
