@@ -16,7 +16,13 @@ jobs:
     steps:
       # 1. Tag/version gate FIRST (M7.1 / #61) — a mismatched tag must
       #    fail before any build work starts, loudly and cheaply.
+      #    fetch-depth 0: changelog.py resolves the previous tag with
+      #    `git describe ... <tag>^`; a shallow clone has no tags, so
+      #    PREV silently came out empty and the release body rendered
+      #    the ENTIRE issue history instead of the delta (seen on v0.1.1).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Check tag matches Directory.Build.props
         run: python3 scripts/check_version.py "${GITHUB_REF_NAME}"
 
