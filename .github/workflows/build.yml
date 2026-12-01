@@ -47,6 +47,7 @@ jobs:
           python3 scripts/manifest.py --selftest
           python3 scripts/changelog.py --selftest
           python3 scripts/check_readme_commands.py --selftest
+          python3 scripts/make_repo_catalog.py --selftest
 
       - name: Upload test results
         uses: actions/upload-artifact@v4

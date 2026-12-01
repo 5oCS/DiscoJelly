@@ -35,14 +35,22 @@ Milestones: **M0** scaffold [#2](https://github.com/5oCS/DiscoJelly/issues/2) ·
 
 ## Install
 
-**The manual zip is the primary install path** — the repo is private, so catalog URLs need authentication (see the honest caveat in [docs/install.md](docs/install.md)):
+**Recommended: repository URL.** Dashboard → **Plugins → Repositories → Add Repository** → name `DiscoJelly Repository`, URL:
+
+```
+https://github.com/5oCS/DiscoJelly/releases/latest/download/repository.json
+```
+
+then **Plugins → Catalog → DiscoJelly → Install** → restart.
+
+**Or manual zip:**
 
 1. Download `DiscoJelly-<version>.zip` from the [Releases page](https://github.com/5oCS/DiscoJelly/releases).
 2. Jellyfin Dashboard → **Plugins → (+)** → select the zip → restart Jellyfin when prompted.
 3. Open **Dashboard → Plugins → DiscoJelly** and configure (below).
 4. Create a Discord application for the bot token (next section).
 
-Full walkthrough incl. manifest URL requirements: **[docs/install.md](docs/install.md)**.
+Full walkthrough incl. `repository.json` vs `manifest.json`: **[docs/install.md](docs/install.md)**.
 
 ## Discord application setup (one application does everything)
 
@@ -279,7 +287,7 @@ docs/                           # architecture, install, setup guides, research 
 ## Project links
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
-- Install (incl. catalog caveat): [docs/install.md](docs/install.md)
+- Install (repository URL vs manual zip): [docs/install.md](docs/install.md)
 - Discord app setup: [docs/discord-app-setup.md](docs/discord-app-setup.md)
 - Voice natives: [docs/voice-natives.md](docs/voice-natives.md)
 - Release notes: [docs/release-notes.md](docs/release-notes.md)

@@ -47,6 +47,19 @@ jobs:
       - name: Package zip (deterministic timestamps)
         run: python3 scripts/package.py --output dist
 
+      # Jellyfin repository catalog (#91): the JSON ARRAY that
+      # Dashboard -> Plugins -> Repositories consumes via GET /Packages.
+      # Distinct from the plugin manifest.json inside the zip. The checksum
+      # is the MD5 of the zip, verified server-side by InstallationManager
+      # before extraction. SOURCE_DATE_EPOCH is already exported above.
+      - name: Generate repository catalog
+        run: |
+          python3 scripts/make_repo_catalog.py \
+            --zip "dist/DiscoJelly-${GITHUB_REF_NAME#v}.zip" \
+            --source-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/DiscoJelly-${GITHUB_REF_NAME#v}.zip" \
+            --changelog "See https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}" \
+            --output dist/repository.json
+
       # Release body generated from issues closed since the previous tag
       # (M7.2 / #62); first release covers everything.
       - name: Generate release notes
@@ -64,4 +77,5 @@ jobs:
           files: |
             dist/DiscoJelly-*.zip
             dist/manifest.json
+            dist/repository.json
           body_path: dist/release-body.md
