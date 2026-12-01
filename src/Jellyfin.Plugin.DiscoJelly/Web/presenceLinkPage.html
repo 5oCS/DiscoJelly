@@ -53,7 +53,7 @@ Discord's OAuth consent screen — this page never sees your Discord password.</
         if (t) return t;
       }
     } catch (e) { /* fall through */ }
-    // Standalone load: read the same credential blob M2's handoff writes.
+    // Standalone load: read the same credential blob the SSO handoff writes.
     try {
       var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || 'null');
       if (creds && creds.Servers && creds.Servers.length && creds.Servers[0].AccessToken) {

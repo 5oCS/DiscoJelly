@@ -62,5 +62,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             Name = "DiscoJellyPresenceLink",
             EmbeddedResourcePath = GetType().Namespace + ".Web.presenceLinkPage.html"
         };
+
+        // Custom-achievement validator. config.js imports this through the
+        // same ConfigurationPage route (a plain relative import would 404 —
+        // only registered pages are served) which killed the controller
+        // module graph entirely.
+        yield return new PluginPageInfo
+        {
+            Name = Name + ".validate.js",
+            EmbeddedResourcePath = GetType().Namespace + ".Web.validateAchievements.js"
+        };
     }
 }

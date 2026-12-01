@@ -105,6 +105,10 @@ def build_catalog(zip_path: Path, source_url: str, owner: str, category: str,
 def selftest() -> int:
     failures: list[str] = []
 
+    # An ambient SOURCE_DATE_EPOCH (exported for a release build) would leak
+    # into every build_catalog() call and flip the timestamp assertions.
+    ambient_epoch = os.environ.pop("SOURCE_DATE_EPOCH", None)
+
     def expect(cond: bool, msg: str) -> None:
         if not cond:
             failures.append(msg)
@@ -184,6 +188,8 @@ def selftest() -> int:
     for f in failures:
         print(f"FAIL: {f}")
     print(f"make_repo_catalog selftest: {'OK' if not failures else f'{len(failures)} FAILURES'}")
+    if ambient_epoch is not None:
+        os.environ["SOURCE_DATE_EPOCH"] = ambient_epoch
     return 1 if failures else 0
 
 
