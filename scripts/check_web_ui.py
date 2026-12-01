@@ -152,39 +152,44 @@ def selftest() -> int:
             "        view.querySelector('#Foo').value = config.Foo || '';\n"
             "    }\n"
             "}\n")
-        (web / "config.js").write_text(good_js)
-        (web / "configPage.html").write_text('<input id="Foo" />')
+        (web / "config.js").write_text(good_js, encoding="utf-8")
+        (web / "configPage.html").write_text('<input id="Foo" />',
+                                          encoding="utf-8")
         clean = run_checks(web, plugin_cs)
         expect(clean, not clean, "clean fixture must pass")
 
         # Regression 1: stray top-level code after the export close.
         bad_js = good_js + "        view.querySelector('#Foo').value = config.Foo;\n"
-        (web / "config.js").write_text(bad_js)
+        (web / "config.js").write_text(bad_js, encoding="utf-8")
         errs = run_checks(web, plugin_cs)
         expect(errs, any("top-level reference" in e for e in errs),
                "stray top-level code must fail")
 
         # Regression 2: milestone marker in a rendered badge.
-        (web / "config.js").write_text(good_js)
+        (web / "config.js").write_text(good_js, encoding="utf-8")
         (web / "configPage.html").write_text(
-            '<summary>Bot <span class="secondaryText">\u2014 M1</span></summary>')
+            '<summary>Bot <span class="secondaryText">\u2014 M1</span></summary>',
+            encoding="utf-8")
         errs = run_checks(web, plugin_cs)
         expect(errs, any("milestone marker" in e for e in errs),
                "M1 badge must fail")
 
         # Regression 3: controller references a missing element id.
-        (web / "configPage.html").write_text('<input id="Other" />')
+        (web / "configPage.html").write_text('<input id="Other" />',
+                                          encoding="utf-8")
         errs = run_checks(web, plugin_cs)
         expect(errs, any("#Foo" in e for e in errs), "missing element id must fail")
 
         # Regression 4: relative JS import (404s under /web/) and a route
         # import of a page Plugin.cs never registers — both killed the
         # live controller module graph once already.
-        (web / "configPage.html").write_text('<input id="Foo" />')
+        (web / "configPage.html").write_text('<input id="Foo" />',
+                                          encoding="utf-8")
         (web / "config.js").write_text(
             "import { x } from './helper.js';\n"
             "await import('/web/configurationpage?name=Nope.js');\n"
-            "export default function (view) { const el = view.querySelector('#Foo'); }\n")
+            "export default function (view) { const el = view.querySelector('#Foo'); }\n",
+            encoding="utf-8")
         errs = run_checks(web, plugin_cs)
         expect(errs, any("./helper.js" in e for e in errs),
                "relative import must fail")
@@ -192,7 +197,8 @@ def selftest() -> int:
                "unregistered page import must fail")
         (web / "config.js").write_text(
             "await import('/web/configurationpage?name=DiscoJelly.validate.js');\n"
-            "export default function (view) { const el = view.querySelector('#Foo'); }\n")
+            "export default function (view) { const el = view.querySelector('#Foo'); }\n",
+            encoding="utf-8")
         errs = run_checks(web, plugin_cs)
         expect(errs, not errs, "registered page import must pass")
 
