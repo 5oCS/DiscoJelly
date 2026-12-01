@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  issues: read            # changelog.py reads closed issues for the release body
+  pull-requests: read     # ...including PR titles
 
 jobs:
   release:
