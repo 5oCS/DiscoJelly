@@ -80,6 +80,11 @@ public sealed class OnboardingCommands
                     : "after the cooldown."),
             RequestStatus.ReviewUnavailable =>
                 "⚠️ Couldn't reach the reviewers right now — try again in a few minutes.",
+            RequestStatus.RateLimited =>
+                "⏳ Slow down — try again in " +
+                Math.Max(1, (int)Math.Ceiling(
+                    (outcome.RetryAfter ?? TimeSpan.FromSeconds(1)).TotalSeconds)) +
+                " second(s).",
             _ => "Unexpected onboarding result."
         };
 

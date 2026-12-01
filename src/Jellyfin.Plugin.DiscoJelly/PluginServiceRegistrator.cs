@@ -89,6 +89,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                                  "DiscoJelly plugin instance is not initialized yet"),
                 provider.GetRequiredService<ILogger<SqliteLinkStore>>()));
 
+        // Shared sliding-window rate limiter (M6.5/#58).
+        serviceCollection.AddSingleton(static provider =>
+            new RateLimiting.OperationRateLimiter(
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                provider.GetService<TimeProvider>()));
+
         // Account linking: issue/claim/unlink with audit + presence +
         // role cascade (M6.1/#54).
         serviceCollection.AddSingleton(static provider =>
@@ -99,7 +105,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<IRoleSyncService>(),
                 provider.GetRequiredService<IUserManager>(),
                 provider.GetRequiredService<Audit.AuditLog>(),
-                provider.GetRequiredService<IPluginConfigProvider>()));
+                provider.GetRequiredService<IPluginConfigProvider>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
 
         // One-time password tickets for the embedded set-password page
         // (M6.2/#55).
@@ -108,7 +115,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<Data.DiscoJellyDatabase>(),
                 provider.GetRequiredService<IUserManager>(),
                 provider.GetRequiredService<ISessionManager>(),
-                provider.GetRequiredService<Audit.AuditLog>()));
+                provider.GetRequiredService<Audit.AuditLog>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
 
         // Onboarding: Discord-native request/approve flow (M6.3/#56).
         serviceCollection.AddSingleton<Onboarding.IOnboardingDelivery, Bot.OnboardingDelivery>();
@@ -121,7 +129,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 provider.GetRequiredService<PasswordTicketService>(),
                 provider.GetRequiredService<Audit.AuditLog>(),
                 provider.GetRequiredService<IPluginConfigProvider>(),
-                provider.GetRequiredService<Onboarding.IOnboardingDelivery>()));
+                provider.GetRequiredService<Onboarding.IOnboardingDelivery>(),
+                limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
         serviceCollection.AddSingleton<Commands.OnboardingCommands>();
 
         // Health: isolated probes, 30 s cache, outage alert (M6.4/#57).
@@ -335,7 +344,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<AchievementStore>(),
             provider.GetRequiredService<IGamificationItemInfo>(),
             provider.GetRequiredService<ILinkStore>(),
-            provider.GetRequiredService<IPluginConfigProvider>()));
+            provider.GetRequiredService<IPluginConfigProvider>(),
+            limiter: provider.GetRequiredService<RateLimiting.OperationRateLimiter>()));
         serviceCollection.AddSingleton<PlaybackSessionStore>();
         serviceCollection.AddHostedService<PlaybackTrackingService>();
 

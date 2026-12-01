@@ -23,18 +23,22 @@ public sealed class OnboardingDelivery : IOnboardingDelivery
 
     private readonly IDiscordGateway _gateway;
     private readonly IPluginConfigProvider _config;
+    private readonly RateLimiting.OperationRateLimiter _limiter;
     private readonly ILogger<OnboardingDelivery> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OnboardingDelivery"/> class.</summary>
     public OnboardingDelivery(
         IDiscordGateway gateway,
         IPluginConfigProvider config,
+        RateLimiting.OperationRateLimiter limiter,
         ILogger<OnboardingDelivery>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(limiter);
         _gateway = gateway;
         _config = config;
+        _limiter = limiter;
         _logger = logger ?? NullLogger<OnboardingDelivery>.Instance;
     }
 
@@ -77,6 +81,16 @@ public sealed class OnboardingDelivery : IOnboardingDelivery
 
                 foreach (var memberId in members)
                 {
+                    // M6.5 discord_api gate: bound in-flight REST fan-out
+                    // (a fan-out to many owners must not burst the API).
+                    if (!_limiter.TryEnterApi(2000))
+                    {
+                        _logger.LogWarning(
+                            "Discord API concurrency saturated; skipping review DM to {MemberId}.",
+                            memberId);
+                        continue;
+                    }
+
                     try
                     {
                         var messageId = await _gateway.SendDirectMessageWithButtonsAsync(
@@ -91,6 +105,10 @@ public sealed class OnboardingDelivery : IOnboardingDelivery
                     {
                         _logger.LogInformation(
                             ex, "Owner DM to {MemberId} failed; continuing.", memberId);
+                    }
+                    finally
+                    {
+                        _limiter.ExitApi();
                     }
                 }
             }

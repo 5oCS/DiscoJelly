@@ -36,6 +36,7 @@ public sealed class AccountLinkService
     private readonly IRoleSyncService _roles;
     private readonly IUserManager _users;
     private readonly AuditLog _audit;
+    private readonly RateLimiting.OperationRateLimiter _limiter;
     private readonly IPluginConfigProvider _config;
     private readonly TimeProvider _clock;
     private readonly ILogger<AccountLinkService> _logger;
@@ -50,7 +51,8 @@ public sealed class AccountLinkService
         AuditLog audit,
         IPluginConfigProvider config,
         TimeProvider? clock = null,
-        ILogger<AccountLinkService>? logger = null)
+        ILogger<AccountLinkService>? logger = null,
+        RateLimiting.OperationRateLimiter? limiter = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(links);
@@ -68,6 +70,7 @@ public sealed class AccountLinkService
         _config = config;
         _clock = clock ?? TimeProvider.System;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<AccountLinkService>.Instance;
+        _limiter = limiter ?? new RateLimiting.OperationRateLimiter(config, clock);
     }
 
     /// <summary>
@@ -143,6 +146,16 @@ public sealed class AccountLinkService
     {
         ArgumentException.ThrowIfNullOrEmpty(code);
         ArgumentException.ThrowIfNullOrEmpty(discordId);
+
+        // M6.5: 3 claims / 10 min per Discord user (anti-brute-force).
+        var (allowed, retryAfter) = _limiter.TryAcquire("link_claim", discordId);
+        if (!allowed)
+        {
+            throw new InvalidOperationException(
+                "Too many link attempts — try again in " +
+                Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)) +
+                " second(s).");
+        }
 
         var normalized = code.Trim().ToUpperInvariant();
         var hash = Hash(normalized);

@@ -266,6 +266,14 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// alert fires (M6, issue #57). Default 120; bounded 30–3600.</summary>
     public int HealthOutageSeconds { get; set; } = 120;
 
+    /// <summary>Per-operation rate-limit overrides (M6, issue #58);
+    /// empty = built-in defaults.</summary>
+    public List<RateLimitOverride> RateLimits { get; set; } = new();
+
+    /// <summary>Max in-flight Discord REST sends across the bot (M6,
+    /// issue #58). Default 4; bounded 1–50.</summary>
+    public int DiscordApiMaxConcurrency { get; set; } = 4;
+
     /// <summary>Discord role ids allowed to approve/reject onboarding
     /// requests (M6, issue #56). Empty = nobody (fail closed).</summary>
     public List<string> OnboardingOwnerRoleIds { get; set; } = new();
@@ -387,6 +395,52 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
             yield return new ValidationResult(
                 "AuditRetentionDays must be between 1 and 3650.",
                 new[] { nameof(AuditRetentionDays) });
+        }
+
+        // --- Rate limits (M6.5/#58) ---
+        var knownOperations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "onboarding_request", "link_claim", "password_issue",
+            "personal_command", "discord_api"
+        };
+        var seenOperations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < RateLimits.Count; i++)
+        {
+            var entry = RateLimits[i];
+            if (!knownOperations.Contains(entry.Operation))
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].Operation '{entry.Operation}' is not a known operation.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (!seenOperations.Add(entry.Operation))
+            {
+                yield return new ValidationResult(
+                    $"RateLimits contains duplicate operation '{entry.Operation}'.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (entry.Limit is < 1 or > 1000)
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].Limit must be between 1 and 1000.",
+                    new[] { nameof(RateLimits) });
+            }
+
+            if (entry.WindowSeconds is < 1 or > 86400)
+            {
+                yield return new ValidationResult(
+                    $"RateLimits[{i}].WindowSeconds must be between 1 and 86400.",
+                    new[] { nameof(RateLimits) });
+            }
+        }
+
+        if (DiscordApiMaxConcurrency is < 1 or > 50)
+        {
+            yield return new ValidationResult(
+                "DiscordApiMaxConcurrency must be between 1 and 50.",
+                new[] { nameof(DiscordApiMaxConcurrency) });
         }
 
         // --- Health (M6.4/#57) ---

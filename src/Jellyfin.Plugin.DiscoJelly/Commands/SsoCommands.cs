@@ -253,9 +253,19 @@ public sealed class SsoCommands
                 System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        var token = await _tickets.IssueAsync(
-            user!.Id, actor, revokeSessions: true, CancellationToken.None)
-            .ConfigureAwait(false);
+        string token;
+        try
+        {
+            token = await _tickets.IssueAsync(
+                user!.Id, actor, revokeSessions: true, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await interaction.RespondAsync(ex.Message, ephemeral: true)
+                .ConfigureAwait(false);
+            return;
+        }
 
         var path = "/Sso/PasswordPage?token=" +
                    Uri.EscapeDataString(token);

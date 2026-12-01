@@ -41,6 +41,7 @@ public sealed class PasswordTicketService
     private readonly IUserManager _users;
     private readonly ISessionManager _sessions;
     private readonly AuditLog _audit;
+    private readonly RateLimiting.OperationRateLimiter _limiter;
     private readonly TimeProvider _clock;
     private readonly ILogger<PasswordTicketService> _logger;
 
@@ -51,7 +52,8 @@ public sealed class PasswordTicketService
         ISessionManager sessions,
         AuditLog audit,
         TimeProvider? clock = null,
-        ILogger<PasswordTicketService>? logger = null)
+        ILogger<PasswordTicketService>? logger = null,
+        RateLimiting.OperationRateLimiter? limiter = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(users);
@@ -63,6 +65,7 @@ public sealed class PasswordTicketService
         _audit = audit;
         _clock = clock ?? TimeProvider.System;
         _logger = logger ?? NullLogger<PasswordTicketService>.Instance;
+        _limiter = limiter ?? new RateLimiting.OperationRateLimiter(config: null, clock);
     }
 
     /// <summary>
@@ -75,6 +78,17 @@ public sealed class PasswordTicketService
         bool revokeSessions,
         CancellationToken cancellationToken = default)
     {
+        // M6.5: 5 tickets / h per Jellyfin user.
+        var (allowed, retryAfter) = _limiter.TryAcquire(
+            "password_issue", userId.ToString());
+        if (!allowed)
+        {
+            throw new InvalidOperationException(
+                "Too many password links requested — try again in " +
+                Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)) +
+                " second(s).");
+        }
+
         var raw = RandomNumberGenerator.GetBytes(32);
         var token = Base64Url(raw);
         var hash = Sha256Hex(token);

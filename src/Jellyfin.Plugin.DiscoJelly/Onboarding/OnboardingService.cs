@@ -29,7 +29,8 @@ public enum RequestStatus
     Pending,
     AlreadyPending,
     OnCooldown,
-    ReviewUnavailable
+    ReviewUnavailable,
+    RateLimited
 }
 
 /// <summary>Outcome of an Approve/Reject decision.</summary>
@@ -45,7 +46,9 @@ public enum DecideStatus
 
 /// <summary>Result record for <see cref="OnboardingService.RequestAsync"/>.</summary>
 public sealed record RequestOutcome(
-    RequestStatus Status, DateTimeOffset? CooldownUntil = null);
+    RequestStatus Status,
+    DateTimeOffset? CooldownUntil = null,
+    TimeSpan? RetryAfter = null);
 
 /// <summary>Result record for <see cref="OnboardingService.DecideAsync"/>.</summary>
 public sealed record DecideOutcome(
@@ -111,6 +114,7 @@ public sealed class OnboardingService
     private readonly IPluginConfigProvider _config;
     private readonly IOnboardingDelivery _delivery;
     private readonly TimeProvider _clock;
+    private readonly RateLimiting.OperationRateLimiter _limiter;
     private readonly ILogger<OnboardingService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OnboardingService"/> class.</summary>
@@ -124,7 +128,8 @@ public sealed class OnboardingService
         IPluginConfigProvider config,
         IOnboardingDelivery delivery,
         TimeProvider? clock = null,
-        ILogger<OnboardingService>? logger = null)
+        ILogger<OnboardingService>? logger = null,
+        RateLimiting.OperationRateLimiter? limiter = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(users);
@@ -144,6 +149,7 @@ public sealed class OnboardingService
         _delivery = delivery;
         _clock = clock ?? TimeProvider.System;
         _logger = logger ?? NullLogger<OnboardingService>.Instance;
+        _limiter = limiter ?? new RateLimiting.OperationRateLimiter(config, clock);
     }
 
     /// <summary>
@@ -158,6 +164,15 @@ public sealed class OnboardingService
     {
         ArgumentException.ThrowIfNullOrEmpty(discordId);
         var now = _clock.GetUtcNow();
+
+        // M6.5: 5 requests / h per Discord user (belt and braces behind
+        // the duplicate-pending and rejection-cooldown checks).
+        var (allowed, retryAfter) = _limiter.TryAcquire(
+            "onboarding_request", discordId);
+        if (!allowed)
+        {
+            return new RequestOutcome(RequestStatus.RateLimited, null, retryAfter);
+        }
 
         await ExpireStaleAsync(now, cancellationToken).ConfigureAwait(false);
 
