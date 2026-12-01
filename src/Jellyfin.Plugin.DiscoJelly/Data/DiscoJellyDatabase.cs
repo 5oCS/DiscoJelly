@@ -121,7 +121,13 @@ public sealed class DiscoJellyDatabase
             // busy_timeout FIRST: journal_mode=WAL can contend with a
             // concurrent writer and would otherwise fail with the default
             // zero-wait busy handler (observed as a live probe failure).
-            pragma.CommandText = "PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL;";
+            // synchronous=NORMAL: the SQLite-recommended pairing with WAL.
+            // Crash-consistent (WAL replay handles a torn commit) and it
+            // drops the per-commit fsync WAL otherwise performs, so a burst
+            // of progress events does not queue behind disk sync on
+            // high-latency storage.
+            pragma.CommandText =
+                "PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;";
             pragma.ExecuteNonQuery();
         }
 
