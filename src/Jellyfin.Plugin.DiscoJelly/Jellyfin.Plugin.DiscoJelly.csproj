@@ -24,12 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Remove="Web/configPage.html" />
-    <None Remove="Web/config.js" />
-    <None Remove="Web/presenceLinkPage.html" />
-    <EmbeddedResource Include="Web/configPage.html" />
-    <EmbeddedResource Include="Web/config.js" />
-    <EmbeddedResource Include="Web/presenceLinkPage.html" />
+    <!-- Glob (not per-file): validateAchievements.js existed on disk but was
+         never embedded, so the controller's import 404'd at runtime. A glob
+         makes "file exists but never shipped" impossible. -->
+    <None Remove="Web/**" />
+    <EmbeddedResource Include="Web/**" />
     <EmbeddedResource Include="Data/Migrations/*.sql" />
     <None Update="meta.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

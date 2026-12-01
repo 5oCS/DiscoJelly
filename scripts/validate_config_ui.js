@@ -1,0 +1,213 @@
+/**
+ * Live admin-UI test for the DiscoJelly configuration page.
+ *
+ * Drives a real browser (Playwright) against a running Jellyfin instance
+ * with the plugin installed and the wizard completed:
+ *   - controller module binds (applyConfig + loadStatus ran)
+ *   - no M0-M7 milestone markers rendered anywhere
+ *   - Save persists across reload (form + server-side config)
+ *   - Test Connection returns feedback fast (< 3s) and restores its label
+ *   - checkbox round-trip persists
+ *
+ * Requirements: `npm i playwright && npx playwright install chromium`
+ * (run with NODE_PATH=<dir with node_modules> if playwright isn't local)
+ * Env overrides: DJ_UI_URL (default http://localhost:18111),
+ *   DJ_UI_USER / DJ_UI_PASS (default admin / UI-Test-Pw!),
+ *   DJ_UI_TOKEN_FILE (path to a MediaBrowser token for the API cross-check;
+ *   the cross-check is skipped when the file is missing).
+ */
+
+const { chromium } = require('playwright');
+const fs = require('fs');
+
+const BASE = process.env.DJ_UI_URL || 'http://localhost:18111';
+const USER = process.env.DJ_UI_USER || 'admin';
+const PASS = process.env.DJ_UI_PASS || 'UI-Test-Pw!';
+const TOKEN_FILE = process.env.DJ_UI_TOKEN_FILE || '/home/hermes/.hermes/cache/scratch/dj_ui_token.txt';
+const SHOT = '/home/hermes/.hermes/cache/scratch/dj-ui-test';
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push([!!ok, name]);
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${name}${detail ? ' — ' + detail : ''}`);
+}
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  const consoleErrors = [];
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+
+  // ---- login (Jellyfin 12 markup: txtManualName / txtManualPassword) ----
+  await page.goto(`${BASE}/web/index.html`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#txtManualName', { timeout: 30000 });
+  await page.fill('#txtManualName', USER);
+  await page.fill('#txtManualPassword', PASS);
+  await page.click('button:has-text("Sign In")');
+  // Jellyfin 12 keeps the login form in the DOM (hidden); wait for the route.
+  await page.waitForFunction(
+    () => location.hash.startsWith('#/home'), { timeout: 30000 });
+  console.log('logged in:', page.url());
+
+  // ---- open the plugin config page (try Jellyfin 12 hash routes) ----
+  let formFound = false;
+  for (const route of ['#/configurationpage?name=DiscoJelly',
+                       '#!/configurationpage?name=DiscoJelly']) {
+    await page.goto(`${BASE}/web/index.html${route}`, { waitUntil: 'domcontentloaded' });
+    try {
+      await page.waitForSelector('#DiscoJellyConfigForm', { timeout: 8000 });
+      formFound = true;
+      break;
+    } catch { /* try next route */ }
+  }
+  if (!formFound) {
+    const text = await page.textContent('body').catch(() => '');
+    throw new Error('config form not found; page text: ' + text.slice(0, 400));
+  }
+  // let viewshow + async status calls settle
+  await page.waitForTimeout(2500);
+
+  // ---- 1. controller actually bound? ----
+  // applyConfig sets retention to 12 (the input has NO html default value)
+  // and loadStatus/renderStatus fills #BotStatusDetail with "state: ..." —
+  // both only happen after the controller is constructed and viewshow fires.
+  try {
+    await page.waitForFunction(() => {
+      const r = document.querySelector('#GamificationRetentionMonths');
+      const d = document.querySelector('#BotStatusDetail');
+      return !!r && r.value !== '' &&
+             !!d && d.textContent.indexOf('state:') >= 0;
+    }, { timeout: 20000 });
+    check('controller module loaded (applyConfig + loadStatus ran)', true, '');
+  } catch (e) {
+    const st = await page.evaluate(() => ({
+      retention: (document.querySelector('#GamificationRetentionMonths') || {}).value,
+      detail: (document.querySelector('#BotStatusDetail') || {}).textContent,
+    }));
+    check('controller module loaded (applyConfig + loadStatus ran)', false,
+      JSON.stringify(st));
+  }
+
+  const fatal = pageErrors.filter((e) => /ReferenceError|SyntaxError|TypeError/.test(e));
+  check('no fatal page errors on config page', fatal.length === 0,
+    fatal.slice(0, 3).join(' | '));
+
+  // ---- 2. no milestone markers rendered ----
+  const bodyText = await page.textContent('body');
+  const badges = bodyText.match(/—\s*M[0-7](\.\d+)?/g) || [];
+  const anyM = bodyText.match(/\bM[0-7](?:\.\d+)?\b/g) || [];
+  check('no "— M1" style badges rendered', badges.length === 0, badges.join(','));
+  check('no M0-M7 tokens anywhere in rendered text', anyM.length === 0,
+    anyM.slice(0, 10).join(','));
+  await page.screenshot({ path: `${SHOT}/config-page.png`, fullPage: true });
+
+  // ---- 3. Save persists ----
+  // the Gamification section is a collapsed <details> — open it first
+  await page.evaluate(() => {
+    for (const d of document.querySelectorAll('details')) d.open = true;
+  });
+  await page.waitForTimeout(300);
+  const before = await page.inputValue('#GamificationRetentionMonths');
+  const target = before === '9' ? '7' : '9';
+  await page.fill('#GamificationRetentionMonths', String(target));
+  await page.click('button.button-submit');
+  // wait for the save round-trip; capture any toast/dialog that appears
+  await page.waitForTimeout(3000);
+  const dialogText = await page.evaluate(() => {
+    const sel = ['.toast', '.dialog', '.dialogContainer', '#saveToast'];
+    for (const s of sel) {
+      const el = document.querySelector(s);
+      if (el && el.offsetParent !== null && el.textContent.trim()) {
+        return s + ': ' + el.textContent.trim();
+      }
+    }
+    return '';
+  }).catch(() => '');
+  if (dialogText) { await page.keyboard.press('Escape').catch(() => {}); }
+  console.log(`save dialog/toast: ${JSON.stringify(dialogText)}`);
+
+  const urlAfterSave = page.url();
+  const stayedOnPage = urlAfterSave.includes('configurationpage');
+  check('save did not fall back to a full page reload', stayedOnPage, urlAfterSave);
+
+  // reload and verify persistence (the actual complaint)
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#DiscoJellyConfigForm', { timeout: 30000 });
+  await page.waitForTimeout(2000);
+  const after = await page.inputValue('#GamificationRetentionMonths');
+  check('changed value survives Save + reload',
+    after === String(target) && after !== before,
+    `before=${before} after=${after} target=${target} dialog=${JSON.stringify(dialogText)}`);
+
+  // ---- 4. Test Connection latency ----
+  const labelBefore = (await page.textContent('#BotTestConnection')).trim();
+  const t0 = Date.now();
+  await page.click('#BotTestConnection');
+  let feedback = '';
+  while (Date.now() - t0 < 15000) {
+    feedback = ((await page.textContent('#BotTokenFeedback').catch(() => '')) || '').trim();
+    if (feedback) break;
+    await page.waitForTimeout(50);
+  }
+  const elapsed = Date.now() - t0;
+  const labelAfter = (await page.textContent('#BotTestConnection')).trim();
+  check('Test Connection returns feedback', feedback.length > 0, JSON.stringify(feedback));
+  check('Test Connection under 3s', elapsed < 3000, `${elapsed}ms`);
+  check('button label restored', labelAfter === labelBefore,
+    `before=${JSON.stringify(labelBefore)} after=${JSON.stringify(labelAfter)}`);
+
+  // ---- 5. second field round-trip (checkbox) ----
+  await page.evaluate(() => {
+    for (const d of document.querySelectorAll('details')) d.open = true;
+  });
+  await page.waitForTimeout(300);
+  const cbBefore = await page.isChecked('#LeaderboardEphemeral');
+  // click (not check): emby's custom checkbox needs a toggle even when the
+  // box is already in the desired state from a previous run
+  await page.click('#LeaderboardEphemeral', { force: true });
+  await page.waitForTimeout(200);
+  const cbMid = await page.isChecked('#LeaderboardEphemeral');
+  check('checkbox toggles in the UI', cbMid !== cbBefore,
+    `before=${cbBefore} mid=${cbMid}`);
+  await page.click('button.button-submit');
+  await page.waitForTimeout(2500);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#DiscoJellyConfigForm', { timeout: 30000 });
+  await page.waitForTimeout(2000);
+  const cbAfter = await page.isChecked('#LeaderboardEphemeral');
+  check('checkbox persists across save + reload', cbAfter === cbMid,
+    `before=${cbBefore} mid=${cbMid} after=${cbAfter}`);
+
+  await browser.close();
+
+  // ---- 6. server-side cross-check ----
+  let token = '';
+  try { token = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch (e) {}
+  if (!token) {
+    console.log('skipping server-side cross-check: no token file at ' + TOKEN_FILE);
+  } else {
+  const guid = '08c29809-f890-463d-8f6b-bcfc6a8216b3';
+  const res = await fetch(`${BASE}/Plugins/${guid}/Configuration`, {
+    headers: { Authorization: `MediaBrowser Token="${token}", Client="t", Device="t", DeviceId="t", Version="1.0.0"` },
+  });
+  const cfg = await res.json();
+  check('server-side config shows saved retention',
+    Number(cfg.GamificationRetentionMonths) === Number(target),
+    `got ${cfg.GamificationRetentionMonths}, want ${target}`);
+  check('server-side config shows checkbox saved',
+    cfg.LeaderboardEphemeral === cbMid,
+    `got ${cfg.LeaderboardEphemeral}, want ${cbMid}`);
+  }
+
+  const failed = results.filter(([ok]) => !ok);
+  console.log(`\n== UI test: ${results.length - failed.length}/${results.length} passed ==`);
+  if (failed.length) {
+    console.log('failed:');
+    for (const [, n] of failed) console.log('  - ' + n);
+    if (pageErrors.length) console.log('pageErrors:', pageErrors.slice(0, 5));
+    if (consoleErrors.length) console.log('consoleErrors:', consoleErrors.slice(0, 5));
+  }
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error('FATAL', e); process.exit(2); });

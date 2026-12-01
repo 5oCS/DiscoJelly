@@ -6,11 +6,33 @@
  * export receives the page element; wire load/save against `view`, not
  * document, because the dashboard keeps views cached between navigations.
  *
- * M1 (issue #21): token set/clear and gateway status talk to the admin-only
+ * Issue #21: token set/clear and gateway status talk to the admin-only
  * /DiscoJelly/api/bot endpoints; the token value is write-only and never
  * rendered back into the page.
  */
-import { validateCustomAchievements } from './validateAchievements.js';
+// validateAchievements.js is served as its own plugin page (only registered
+// pages are exposed under /web/), so a plain relative import 404s and the
+// whole module graph fails. Resolve the helper through the same route this
+// controller was fetched from — derived from import.meta.url so it stays
+// correct behind a reverse-proxy base path.
+//
+// Load it LAZILY, never with top-level await: the dashboard's viewContainer
+// resolves its controllerFactory promise from window.$importModule$<rand> in
+// the injected script's `load` handler, which fires BEFORE a module graph
+// containing TLA finishes evaluating. With TLA the factory arrived as
+// undefined and the dashboard silently skipped this controller — no save,
+// no gateway test, no errors in the console.
+let validatorPromise = null;
+function loadValidator() {
+    if (!validatorPromise) {
+        const url = new URL(import.meta.url);
+        url.search = 'name=DiscoJelly.validate.js';
+        validatorPromise = import(url).then(function (m) {
+            return m.validateCustomAchievements;
+        });
+    }
+    return validatorPromise;
+}
 
 export default function (view) {
     // Must match Plugin.Id in Plugin.cs.
@@ -30,7 +52,7 @@ export default function (view) {
     ];
 
     // ------------------------------------------------------------------
-    // Admin bot API (M1.5). Auth uses the same MediaBrowser scheme the
+    // Admin bot API (issue #21). Auth uses the same MediaBrowser scheme the
     // dashboard itself sends; the endpoints require administrator rights.
     // ------------------------------------------------------------------
     function botApi(path, options = {}) {
@@ -78,7 +100,7 @@ export default function (view) {
             }
         }
 
-        // --- M2 SSO (issue #30) ---
+        // --- SSO (issue #30) ---
         view.querySelector('#SsoOnlyForLinked').checked = !!config.SsoOnlyForLinked;
         view.querySelector('#SsoUserPolicy').value =
             (config.SsoUserPolicy === 'AutoCreate' || config.SsoUserPolicy === 1) ? '1' : '0';
@@ -95,7 +117,7 @@ export default function (view) {
         view.querySelector('#SsoClientSecretConfigured').checked =
             !!config.SsoClientSecretConfigured;
 
-        // --- M3 Presence (issue #38) ---
+        // --- Presence (issue #38) ---
         view.querySelector('#PresencePublicUrl').value = config.PresencePublicUrl || '';
         view.querySelector('#PresenceFallbackImage').value = config.PresenceFallbackImage || '';
         view.querySelector('#PresenceRedirectUri').value = config.PresenceRedirectUri || '';
@@ -114,7 +136,7 @@ export default function (view) {
         view.querySelector('#PresenceOptOutUserIds').value =
             (config.PresenceOptOutUserIds || []).join('\n');
 
-        // --- Music (M4) ---
+        // --- Music ---
         view.querySelector('#MusicDjRole').value = config.MusicDjRole || '';
         view.querySelector('#MusicDefaultVolume').value =
             (typeof config.MusicDefaultVolume === 'number') ? config.MusicDefaultVolume : 100;
@@ -127,6 +149,17 @@ export default function (view) {
             config.MusicScrobbleServiceUser || '';
         view.querySelector('#MusicBridgeGuildId').value =
             config.MusicBridgeGuildId ? String(config.MusicBridgeGuildId) : '';
+
+        // --- Gamification (issue #53) ---
+        view.querySelector('#GamificationRetentionMonths').value =
+            (typeof config.GamificationRetentionMonths === 'number')
+                ? config.GamificationRetentionMonths : 12;
+        view.querySelector('#AnnouncementMode').value = config.AnnouncementMode || 'dm';
+        view.querySelector('#AnnouncementChannelId').value = config.AnnouncementChannelId || '';
+        view.querySelector('#DefaultLeaderboardMetric').value = config.DefaultLeaderboardMetric || 'watch';
+        view.querySelector('#LeaderboardEphemeral').checked = !!config.LeaderboardEphemeral;
+        view.querySelector('#CustomAchievementsJson').value = config.CustomAchievementsJson || '';
+        view.querySelector('#CustomAchievementsError').style.display = 'none';
     }
 
     function renderRoleLibraryMap(map) {
@@ -187,7 +220,8 @@ export default function (view) {
             host !== '0.0.0.0';
     }
 
-    function collectConfig(config) {
+    async function collectConfig(config) {
+        const validateCustomAchievements = await loadValidator();
         config.ApplicationId = view.querySelector('#ApplicationId').value.trim();
         config.GuildAllowlist = parseAllowlist(view.querySelector('#GuildAllowlist').value);
         // Send as a number; strings are also accepted server-side.
@@ -199,7 +233,7 @@ export default function (view) {
             }
         }
 
-        // --- M2 SSO (issue #30) ---
+        // --- SSO (issue #30) ---
         config.SsoOnlyForLinked = view.querySelector('#SsoOnlyForLinked').checked;
         config.SsoUserPolicy = view.querySelector('#SsoUserPolicy').value === '1' ? 1 : 0;
         config.SsoGuildId = view.querySelector('#SsoGuildId').value.trim();
@@ -210,7 +244,7 @@ export default function (view) {
         const interval = parseInt(view.querySelector('#RoleSyncIntervalMinutes').value, 10);
         config.RoleSyncIntervalMinutes = (isNaN(interval) || interval < 1) ? 15 : interval;
 
-        // --- M3 Presence (issue #38) ---
+        // --- Presence (issue #38) ---
         const publicUrl = view.querySelector('#PresencePublicUrl').value.trim();
         if (publicUrl && !isValidPublicHttpUrl(publicUrl)) {
             throw new Error(
@@ -249,7 +283,7 @@ export default function (view) {
                 return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
             });
 
-        // --- Music (M4) ---
+        // --- Music ---
         config.MusicDjRole = String(view.querySelector('#MusicDjRole').value || '').trim();
         const musicVolume = parseInt(view.querySelector('#MusicDefaultVolume').value, 10);
         config.MusicDefaultVolume =
@@ -269,10 +303,10 @@ export default function (view) {
             throw new Error('Bridge guild id must be numeric (Discord snowflake digits only).');
         }
         // Keep as STRING: 19-digit snowflakes exceed Number.MAX_SAFE_INTEGER
-        // (M0 lesson — the server accepts numeric strings for ulong).
+        // (the server accepts numeric strings for ulong).
         config.MusicBridgeGuildId = bridgeGuild || 0;
 
-        // --- Gamification (M5.7 / issue #53) ---
+        // --- Gamification (issue #53) ---
         const retentionMonths = parseInt(
             view.querySelector('#GamificationRetentionMonths').value, 10);
         config.GamificationRetentionMonths =
@@ -286,7 +320,7 @@ export default function (view) {
         if (announceChannel && !/^[0-9]+$/.test(announceChannel)) {
             throw new Error('Announcement channel id must be numeric (Discord snowflake digits only).');
         }
-        config.AnnouncementChannelId = announceChannel; // STRING (M0 lesson)
+        config.AnnouncementChannelId = announceChannel; // STRING — never a number
         const defaultMetric = view.querySelector('#DefaultLeaderboardMetric').value;
         config.DefaultLeaderboardMetric =
             ['watch', 'movies', 'episodes', 'series'].includes(defaultMetric)
@@ -311,7 +345,7 @@ export default function (view) {
     }
 
     // ------------------------------------------------------------------
-    // Gateway status + token controls (M1.5)
+    // Gateway status + token controls (issue #21)
     // ------------------------------------------------------------------
     function setBadge(state) {
         const badge = view.querySelector('#BotStatusBadge');
@@ -415,7 +449,7 @@ export default function (view) {
     }
 
     // ------------------------------------------------------------------
-    // SSO admin API + controls (M2, issue #30)
+    // SSO admin API + controls (issue #30)
     // ------------------------------------------------------------------
     function ssoApi(path, options = {}) {
         const headers = {
@@ -556,7 +590,7 @@ export default function (view) {
     }
 
     // ------------------------------------------------------------------
-    // Presence status + controls (M3, issue #38)
+    // Presence status + controls (issue #38)
     // ------------------------------------------------------------------
     function loadPresenceStatus() {
         const line = view.querySelector('#PresenceStatusLine');
@@ -633,8 +667,9 @@ export default function (view) {
     view.querySelector('#DiscoJellyConfigForm').addEventListener('submit', function (e) {
         e.preventDefault();
         Dashboard.showLoadingMsg();
-        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-            return ApiClient.updatePluginConfiguration(pluginId, collectConfig(config));
+        ApiClient.getPluginConfiguration(pluginId).then(async function (config) {
+            return ApiClient.updatePluginConfiguration(
+                pluginId, await collectConfig(config));
         }).then(function (result) {
             // Shows the dashboard success/error toast.
             Dashboard.processPluginConfigurationUpdateResult(result);
@@ -662,14 +697,3 @@ export default function (view) {
     view.querySelector('#PresenceRedirectCopy').addEventListener('click', onCopyPresenceRedirect);
     view.querySelector('#PresenceOpenLinkPage').addEventListener('click', onOpenPresenceLinkPage);
 }
-
-        // --- Gamification (M5.7 / issue #53) ---
-        view.querySelector('#GamificationRetentionMonths').value =
-            (typeof config.GamificationRetentionMonths === 'number')
-                ? config.GamificationRetentionMonths : 12;
-        view.querySelector('#AnnouncementMode').value = config.AnnouncementMode || 'dm';
-        view.querySelector('#AnnouncementChannelId').value = config.AnnouncementChannelId || '';
-        view.querySelector('#DefaultLeaderboardMetric').value = config.DefaultLeaderboardMetric || 'watch';
-        view.querySelector('#LeaderboardEphemeral').checked = !!config.LeaderboardEphemeral;
-        view.querySelector('#CustomAchievementsJson').value = config.CustomAchievementsJson || '';
-        view.querySelector('#CustomAchievementsError').style.display = 'none';

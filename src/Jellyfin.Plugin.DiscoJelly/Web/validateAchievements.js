@@ -1,5 +1,5 @@
 /**
- * Custom achievement JSON validation (M5.7 / issue #53).
+ * Custom achievement JSON validation (issue #53).
  *
  * DOM-free on purpose: config.js shows the returned message inline, and the
  * live suite probes THIS EXACT FILE with node — the shipped logic, not a
