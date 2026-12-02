@@ -8,7 +8,7 @@ namespace DiscoJelly.Tests;
 /// <summary>
 /// M6.4 health monitoring (issues #57): isolated probe aggregation, the
 /// 30-second snapshot cache (fake clock), one-alert-per-incident outage
-/// dedupe, and the /discojelly-health authorization ladder.
+/// dedupe, and the /health authorization ladder.
 /// </summary>
 public sealed class HealthMonitoringTests
 {

@@ -89,7 +89,23 @@ public sealed class CommandRegistry
 
         if (!_commands.TryGetValue(interaction.CommandName, out var definition))
         {
-            _logger.LogWarning("Unknown command '{Command}' ignored", interaction.CommandName);
+            // Empty names mean the interaction is not an application
+            // command or a routed component (e.g. a modal or an
+            // unrecognized interaction type) — log the concrete kinds so
+            // the next occurrence is diagnosable from the log alone
+            // (issue #97: the bare '""' gave no way to tell what arrived).
+            if (string.IsNullOrEmpty(interaction.CommandName))
+            {
+                _logger.LogWarning(
+                    "Ignored interaction with an empty command name (interaction {InteractionKind}, data {DataKind})",
+                    interaction.Raw?.GetType().Name ?? "unknown",
+                    interaction.Raw?.Data?.GetType().Name ?? "null");
+            }
+            else
+            {
+                _logger.LogWarning("Unknown command '{Command}' ignored", interaction.CommandName);
+            }
+
             return;
         }
 

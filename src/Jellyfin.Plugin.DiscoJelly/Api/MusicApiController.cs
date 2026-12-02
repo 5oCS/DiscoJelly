@@ -97,7 +97,7 @@ public sealed class MusicApiController : ControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
-                error = "Discord account not linked — ask an admin for /discojelly-linkcode, then run /discojelly-linkclaim."
+                error = "Discord account not linked — ask an admin for /linkcode, then run /linkclaim."
             });
         }
 
@@ -149,7 +149,7 @@ public sealed class MusicApiController : ControllerBase
             ? "Queue rejected the track."
             : voiceConnected
                 ? $"Queued: {track.Title}"
-                : $"Queued: {track.Title} — the bot is not in a voice channel yet; /discojelly-summon to start.";
+                : $"Queued: {track.Title} — the bot is not in a voice channel yet; /summon to start.";
         _log.LogInformation(
             "Bridge enqueue {Title} → guild {GuildId} by {User} (voice={Voice})",
             track.Title, guildId, link.DiscordUsername, voiceConnected);

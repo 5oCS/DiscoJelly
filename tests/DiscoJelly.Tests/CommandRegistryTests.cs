@@ -190,24 +190,24 @@ public sealed class CommandRegistryTests
 
         Assert.Equal(5, registry.Count); // discojelly-music placeholder replaced by real M4 commands
 
-        var ping = new FakeInteraction { CommandName = "discojelly-ping" };
+        var ping = new FakeInteraction { CommandName = "ping" };
         await registry.DispatchAsync(ping);
         Assert.Contains("Pong", ping.Responses[0].Content, StringComparison.Ordinal);
 
 
-        var presence = new FakeInteraction { CommandName = "discojelly-presence" };
+        var presence = new FakeInteraction { CommandName = "presence" };
         await registry.DispatchAsync(presence);
         Assert.Contains("lands in M3", presence.Responses[0].Content, StringComparison.Ordinal);
 
-        var sso = new FakeInteraction { CommandName = "discojelly-sso" };
+        var sso = new FakeInteraction { CommandName = "sso" };
         await registry.DispatchAsync(sso);
         Assert.Contains("lands in M2", sso.Responses[0].Content, StringComparison.Ordinal);
 
-        var gamification = new FakeInteraction { CommandName = "discojelly-gamification" };
+        var gamification = new FakeInteraction { CommandName = "gamification" };
         await registry.DispatchAsync(gamification);
         Assert.Contains("lands in M5", gamification.Responses[0].Content, StringComparison.Ordinal);
 
-        var accounts = new FakeInteraction { CommandName = "discojelly-accounts" };
+        var accounts = new FakeInteraction { CommandName = "accounts" };
         await registry.DispatchAsync(accounts);
         Assert.Contains("lands in M6", accounts.Responses[0].Content, StringComparison.Ordinal);
     }

@@ -93,11 +93,11 @@ public sealed class MusicCommandsTests
         var (music, commands, config) = CreateMusic();
         var registry = BuildRegistry(commands, config);
 
-        var pause = NewInteraction("discojelly-pause");
+        var pause = NewInteraction("pause");
         await registry.DispatchAsync(pause);
         Assert.Contains("Nothing is playing", pause.Responses.Single().Content, StringComparison.Ordinal);
 
-        var resume = NewInteraction("discojelly-resume");
+        var resume = NewInteraction("resume");
         await registry.DispatchAsync(resume);
         Assert.Contains("Nothing is paused", resume.Responses.Single().Content, StringComparison.Ordinal);
     }
@@ -111,13 +111,13 @@ public sealed class MusicCommandsTests
         await registry.DispatchAsync(play);
         await WaitUntilAsync(() => music.IsPlaying(Guild));
 
-        var pause = NewInteraction("discojelly-pause");
+        var pause = NewInteraction("pause");
         await registry.DispatchAsync(pause);
 
         Assert.Contains("Paused", pause.Responses.Single().Content, StringComparison.Ordinal);
         Assert.True(music.Controls(Guild)!.IsPaused);
 
-        var resume = NewInteraction("discojelly-resume");
+        var resume = NewInteraction("resume");
         await registry.DispatchAsync(resume);
         Assert.False(music.Controls(Guild)!.IsPaused);
 
@@ -135,7 +135,7 @@ public sealed class MusicCommandsTests
         await WaitUntilAsync(() => music.Queue.Current(Guild)?.ItemId == "t1");
         Assert.True(music.IsPlaying(Guild));
 
-        var skip = NewInteraction("discojelly-skip");
+        var skip = NewInteraction("skip");
         await registry.DispatchAsync(skip);
         Assert.Contains("Skipped", skip.Responses.Single().Content, StringComparison.Ordinal);
 
@@ -156,7 +156,7 @@ public sealed class MusicCommandsTests
         await registry.DispatchAsync(play);
         await WaitUntilAsync(() => music.Queue.Current(Guild) is not null);
 
-        var stop = NewInteraction("discojelly-stop");
+        var stop = NewInteraction("stop");
         await registry.DispatchAsync(stop);
         await WaitUntilAsync(() => !music.IsPlaying(Guild));
 
@@ -175,21 +175,21 @@ public sealed class MusicCommandsTests
         var registry = BuildRegistry(commands, config);
         music.Queue.Enqueue(Guild, Tracks("a", "b", "c"));
 
-        var move = NewInteraction("discojelly-move", ints: new() { ["from"] = 3L, ["to"] = 1L });
+        var move = NewInteraction("move", ints: new() { ["from"] = 3L, ["to"] = 1L });
         await registry.DispatchAsync(move);
         Assert.Contains("Moved", move.Responses.Single().Content, StringComparison.Ordinal);
         Assert.Equal("c", music.Queue.Snapshot(Guild).Upcoming[0].ItemId);
 
-        var remove = NewInteraction("discojelly-remove", ints: new() { ["position"] = 2L });
+        var remove = NewInteraction("remove", ints: new() { ["position"] = 2L });
         await registry.DispatchAsync(remove);
         Assert.Contains("Removed", remove.Responses.Single().Content, StringComparison.Ordinal);
         Assert.Equal(2, music.Queue.Count(Guild));
 
-        var shuffle = NewInteraction("discojelly-shuffle");
+        var shuffle = NewInteraction("shuffle");
         await registry.DispatchAsync(shuffle);
         Assert.Contains("Shuffled", shuffle.Responses.Single().Content, StringComparison.Ordinal);
 
-        var badRemove = NewInteraction("discojelly-remove", ints: new() { ["position"] = 99L });
+        var badRemove = NewInteraction("remove", ints: new() { ["position"] = 99L });
         await registry.DispatchAsync(badRemove);
         Assert.Contains("No track at position", badRemove.Responses.Single().Content, StringComparison.Ordinal);
     }
@@ -201,11 +201,11 @@ public sealed class MusicCommandsTests
         var registry = BuildRegistry(commands, config);
         music.Queue.Enqueue(Guild, Tracks("a", "b"));
 
-        var emptyOther = NewInteraction("discojelly-queue", guild: 999);
+        var emptyOther = NewInteraction("queue", guild: 999);
         await registry.DispatchAsync(emptyOther);
         Assert.Contains("queue is empty", emptyOther.Responses.Single().Content, StringComparison.Ordinal);
 
-        var show = NewInteraction("discojelly-queue");
+        var show = NewInteraction("queue");
         await registry.DispatchAsync(show);
         var text = show.Responses.Single().Content;
         Assert.Contains("`#1`", text, StringComparison.Ordinal);
@@ -224,18 +224,18 @@ public sealed class MusicCommandsTests
         var names = registry.Definitions.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
         var expected = new HashSet<string>(StringComparer.Ordinal)
         {
-            "discojelly-play", "discojelly-pause", "discojelly-resume",
-            "discojelly-skip", "discojelly-stop", "discojelly-remove",
-            "discojelly-move", "discojelly-shuffle", "discojelly-queue"
+            "play", "pause", "resume",
+            "skip", "stop", "remove",
+            "move", "shuffle", "queue"
         };
         Assert.Subset(expected, names);
 
-        var play = registry.Definitions.Single(d => d.Name == "discojelly-play");
+        var play = registry.Definitions.Single(d => d.Name == "play");
         var param = Assert.Single(play.Parameters!);
         Assert.Equal("query", param.Name);
         Assert.True(param.Required);
 
-        var move = registry.Definitions.Single(d => d.Name == "discojelly-move");
+        var move = registry.Definitions.Single(d => d.Name == "move");
         Assert.Equal(2, move.Parameters!.Count);
     }
 
@@ -247,7 +247,7 @@ public sealed class MusicCommandsTests
         var registry = BuildRegistry(commands, config);
         music.Queue.Enqueue(Guild, Tracks("a"));
 
-        var remove = NewInteraction("discojelly-remove", ints: new() { ["position"] = 1L });
+        var remove = NewInteraction("remove", ints: new() { ["position"] = 1L });
         await registry.DispatchAsync(remove);
 
         var content = remove.Responses.Single().Content;
@@ -261,18 +261,18 @@ public sealed class MusicCommandsTests
         var (music, commands, config) = CreateMusic();
         var registry = BuildRegistry(commands, config);
         registry.Register(new CommandDefinition(
-            "discojelly-help", "Show this help",
+            "help", "Show this help",
             i => MusicCommands.HelpAsync(registry, i)));
         registry.Register(new CommandDefinition(
-            "discojelly-ping", "Ping", _ => Task.CompletedTask));
+            "ping", "Ping", _ => Task.CompletedTask));
 
-        var help = NewInteraction("discojelly-help");
+        var help = NewInteraction("help");
         await registry.DispatchAsync(help);
 
         var content = help.Responses.Single().Content;
-        Assert.Contains("/discojelly-play", content, StringComparison.Ordinal);
-        Assert.Contains("/discojelly-queue", content, StringComparison.Ordinal);
-        Assert.Contains("/discojelly-ping", content, StringComparison.Ordinal);
+        Assert.Contains("/play", content, StringComparison.Ordinal);
+        Assert.Contains("/queue", content, StringComparison.Ordinal);
+        Assert.Contains("/ping", content, StringComparison.Ordinal);
         Assert.True(help.Responses.Single().Ephemeral);
     }
 
@@ -326,7 +326,7 @@ public sealed class MusicCommandsTests
     }
 
     private static FakeInteraction NewInteraction(
-        string command = "discojelly-play",
+        string command = "play",
         string? query = null,
         ulong? guild = Guild,
         Dictionary<string, object?>? ints = null)

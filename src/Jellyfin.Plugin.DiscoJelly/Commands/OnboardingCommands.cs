@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.DiscoJelly.Commands;
 
 /// <summary>
 /// Onboarding commands and review buttons (M6.3, issue #56):
-/// <c>/discojelly-request-access</c> starts a request; the ✅/❌ buttons on
+/// <c>/request-access</c> starts a request; the ✅/❌ buttons on
 /// the review message decide it. Button clicks resolve their request via
 /// the message id (fixed custom ids), and the owner-role spoof guard runs
 /// inside <see cref="OnboardingService.DecideAsync"/> — including DM clicks,
@@ -32,7 +32,7 @@ public sealed class OnboardingCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "discojelly-request-access",
+            "request-access",
             "Ask for a Jellyfin account (reviewed by the server owners)",
             HandleRequestAsync));
 

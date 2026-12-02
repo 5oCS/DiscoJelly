@@ -44,31 +44,31 @@ public sealed class MusicCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(CommandDefinition.With(
-            "discojelly-play",
+            "play",
             "Play music in your voice channel (searches the library)",
             new CommandParameter("query", "What to play (title, artist, album…)", CommandParameterType.String, Required: true),
             HandlePlayAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-pause", "Pause music playback", HandlePauseAsync));
+            "pause", "Pause music playback", HandlePauseAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-resume", "Resume music playback", HandleResumeAsync));
+            "resume", "Resume music playback", HandleResumeAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-skip", "Skip the current track", HandleSkipAsync));
+            "skip", "Skip the current track", HandleSkipAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-stop", "Stop playback and leave the voice channel", HandleStopAsync));
+            "stop", "Stop playback and leave the voice channel", HandleStopAsync));
 
         registry.Register(CommandDefinition.With(
-            "discojelly-remove",
+            "remove",
             "Remove a track from the queue by position",
             new CommandParameter("position", "Queue position (1-based)", CommandParameterType.Integer, Required: true),
             interaction => GuardDjAsync(interaction, HandleRemoveAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-move",
+            "move",
             "Move a queued track to a new position",
             HandleMoveAsync,
             new[]
@@ -78,11 +78,11 @@ public sealed class MusicCommands
             }));
 
         registry.Register(new CommandDefinition(
-            "discojelly-shuffle", "Shuffle the upcoming queue",
+            "shuffle", "Shuffle the upcoming queue",
             interaction => GuardDjAsync(interaction, HandleShuffleAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-queue", "Show the music queue", HandleQueueAsync));
+            "queue", "Show the music queue", HandleQueueAsync));
     }
 
     private Task HandlePlayAsync(IDiscoInteraction interaction)
@@ -97,7 +97,7 @@ public sealed class MusicCommands
             ?.Trim() ?? string.Empty;
         if (query.Length == 0)
         {
-            return interaction.RespondAsync("Give me something to play: `/discojelly-play query:…`", ephemeral: true);
+            return interaction.RespondAsync("Give me something to play: `/play query:…`", ephemeral: true);
         }
 
         var voiceChannel = _voiceChannelOf(interaction);
@@ -218,7 +218,7 @@ public sealed class MusicCommands
             var snapshot = _music.Queue.Snapshot(guildId);
             if (snapshot.Current is null && snapshot.Upcoming.Count == 0)
             {
-                return Task.FromResult("The queue is empty. Try `/discojelly-play`.");
+                return Task.FromResult("The queue is empty. Try `/play`.");
             }
 
             var lines = new List<string>();

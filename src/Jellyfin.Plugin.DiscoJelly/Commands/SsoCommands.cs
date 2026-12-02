@@ -6,10 +6,10 @@ using Jellyfin.Plugin.DiscoJelly.Sso;
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
 
 /// <summary>
-/// Account-link commands (M6.1, issue #54): <c>/discojelly-linkcode</c>
+/// Account-link commands (M6.1, issue #54): <c>/linkcode</c>
 /// issues a 10-minute one-time code for a Jellyfin user (Manage Server
 /// permission — only Discord-trusted operators may mint), and
-/// <c>/discojelly-linkclaim</c> lets any Discord member claim a code,
+/// <c>/linkclaim</c> lets any Discord member claim a code,
 /// binding their identity to that Jellyfin account. Replaces the M2
 /// stopgap <c>/admin-link</c> flow (issue #30).
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class SsoCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "discojelly-linkcode",
+            "linkcode",
             "Issue a one-time code linking a Jellyfin user to Discord (admin)",
             HandleIssueAsync,
             new[]
@@ -57,7 +57,7 @@ public sealed class SsoCommands
             }));
 
         registry.Register(new CommandDefinition(
-            "discojelly-linkclaim",
+            "linkclaim",
             "Claim a link code to connect your Discord account to Jellyfin",
             HandleClaimAsync,
             new[]
@@ -70,7 +70,7 @@ public sealed class SsoCommands
             }));
 
         registry.Register(new CommandDefinition(
-            "discojelly-password",
+            "password",
             "Get a link to set your Jellyfin password (admin: pass a username)",
             HandlePasswordAsync,
             new[]
@@ -132,7 +132,7 @@ public sealed class SsoCommands
             await interaction.RespondAsync(
                 "Link code for **" + user.Username + "**: `" + code + "`\n" +
                 "It expires in " + minutes + " minutes and works once. " +
-                "Have the Discord user run `/discojelly-linkclaim code:" + code + "`.",
+                "Have the Discord user run `/linkclaim code:" + code + "`.",
                 ephemeral: true).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
@@ -213,7 +213,7 @@ public sealed class SsoCommands
             {
                 await interaction.RespondAsync(
                     "Your Discord account is not linked to a Jellyfin user. " +
-                    "Ask an admin for `/discojelly-linkcode` first.",
+                    "Ask an admin for `/linkcode` first.",
                     ephemeral: true).ConfigureAwait(false);
                 return;
             }

@@ -4,9 +4,9 @@ using Jellyfin.Plugin.DiscoJelly.Configuration;
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
 
 /// <summary>
-/// <c>/discojelly-audit [count]</c> (M6.6, issue #59): the recent audit
+/// <c>/audit [count]</c> (M6.6, issue #59): the recent audit
 /// trail as an ephemeral message. Same fail-closed authorization ladder
-/// as /discojelly-health (admin role, onboarding-owner role, or Manage
+/// as /health (admin role, onboarding-owner role, or Manage
 /// Server); details render through the stored (already-scrubbed) JSON,
 /// truncated for chat.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class AuditCommands
     {
         ArgumentNullException.ThrowIfNull(registry);
         registry.Register(new CommandDefinition(
-            "discojelly-audit",
+            "audit",
             "Recent DiscoJelly audit entries (admin)",
             HandleAsync,
             new[]

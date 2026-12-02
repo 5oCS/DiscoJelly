@@ -16,27 +16,27 @@ public sealed class PlaceholderCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "discojelly-ping",
+            "ping",
             "Check that DiscoJelly is alive",
             interaction => interaction.RespondAsync("🏓 Pong! DiscoJelly is online.", ephemeral: true)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-presence",
+            "presence",
             "Show what you are watching on Discord",
             Placeholder("Rich Presence", "M3")));
 
         registry.Register(new CommandDefinition(
-            "discojelly-sso",
+            "sso",
             "Sign in to Jellyfin with Discord",
             Placeholder("Discord SSO", "M2")));
 
         registry.Register(new CommandDefinition(
-            "discojelly-gamification",
+            "gamification",
             "Leaderboards and achievements",
             Placeholder("Gamification", "M5")));
 
         registry.Register(new CommandDefinition(
-            "discojelly-accounts",
+            "accounts",
             "Link your Jellyfin and Discord accounts",
             Placeholder("Accounts & onboarding", "M6")));
     }

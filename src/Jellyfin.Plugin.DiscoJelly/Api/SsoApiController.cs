@@ -181,7 +181,7 @@ public class SsoApiController : ControllerBase
     /// <summary>
     /// Issues a set-password ticket for a user (M6.2 admin-trigger; also
     /// the live-testable half of the password flow that Discord's
-    /// /discojelly-password drives). Admin-elevated by the policy.
+    /// /password drives). Admin-elevated by the policy.
     /// </summary>
     /// <param name="request">Who gets the ticket.</param>
     /// <param name="ct">Cancellation token.</param>

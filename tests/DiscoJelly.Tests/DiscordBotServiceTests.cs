@@ -161,7 +161,7 @@ public sealed class DiscordBotServiceTests
         Assert.Equal(5, h.Registry.Count); // music placeholder now real commands
 
         var published = Assert.Single(h.Gateway.GlobalPublishes);
-        Assert.Contains("discojelly-ping", published);
+        Assert.Contains("ping", published);
 
         await h.StopAsync();
         Assert.Equal(BotState.Stopped, h.Service.State);

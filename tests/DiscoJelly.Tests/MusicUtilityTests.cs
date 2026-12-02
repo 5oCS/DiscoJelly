@@ -65,25 +65,25 @@ public sealed class MusicUtilityTests
     {
         var (harness, registry, _) = Build(out var music);
 
-        var save = Opt("discojelly-playlist", ("action", "save"), ("name", "mix"));
+        var save = Opt("playlist", ("action", "save"), ("name", "mix"));
         await registry.DispatchAsync(save);
         Assert.Contains("Saved", save.Responses.Single().Content, StringComparison.Ordinal);
 
         // seed the queue BEFORE saving so there is content — re-save
         music.Queue.Enqueue(Guild, Tr("t1", "t2"));
-        var save2 = Opt("discojelly-playlist", ("action", "save"), ("name", "mix"));
+        var save2 = Opt("playlist", ("action", "save"), ("name", "mix"));
         await registry.DispatchAsync(save2);
 
-        var list = Opt("discojelly-playlist", ("action", "list"));
+        var list = Opt("playlist", ("action", "list"));
         await registry.DispatchAsync(list);
         Assert.Contains("mix", list.Responses.Single().Content, StringComparison.Ordinal);
 
-        var load = Opt("discojelly-playlist", ("action", "load"), ("name", "mix"));
+        var load = Opt("playlist", ("action", "load"), ("name", "mix"));
         await registry.DispatchAsync(load);
         Assert.Contains("Loaded", load.Responses.Single().Content, StringComparison.Ordinal);
         Assert.Equal(4, music.Queue.Count(Guild)); // t1,t2 kept + mix[t1,t2] loaded (dups allowed)
 
-        var bad = Opt("discojelly-playlist", ("action", "load"), ("name", "ghost"));
+        var bad = Opt("playlist", ("action", "load"), ("name", "ghost"));
         await registry.DispatchAsync(bad);
         Assert.Contains("No playlist named", bad.Responses.Single().Content, StringComparison.Ordinal);
 
@@ -97,7 +97,7 @@ public sealed class MusicUtilityTests
     {
         var (harness, registry, music) = Build(out _);
 
-        var set = Opt("discojelly-volume", ("percent", 35L));
+        var set = Opt("volume", ("percent", 35L));
         await registry.DispatchAsync(set);
 
         Assert.Contains("35%", set.Responses.Single().Content, StringComparison.Ordinal);
@@ -136,7 +136,7 @@ public sealed class MusicUtilityTests
     {
         var (harness, registry, music) = Build(out _);
 
-        var summon = Opt("discojelly-summon");
+        var summon = Opt("summon");
         await registry.DispatchAsync(summon);
 
         Assert.Contains("Summoned", summon.Responses.Single().Content, StringComparison.Ordinal);
@@ -150,17 +150,17 @@ public sealed class MusicUtilityTests
         var (harness, registry, music) = Build(out _);
         music.Queue.Enqueue(Guild, Tr("a", "b"));
 
-        var summon = Opt("discojelly-summon");
+        var summon = Opt("summon");
         await registry.DispatchAsync(summon);
         Assert.True(harness.Voice.Endpoints[0].IsConnected);
 
-        var disconnect = Opt("discojelly-disconnect");
+        var disconnect = Opt("disconnect");
         await registry.DispatchAsync(disconnect);
         Assert.Contains("Left the voice channel", disconnect.Responses.Single().Content, StringComparison.Ordinal);
         Assert.False(harness.Voice.Endpoints[0].IsConnected);
         Assert.Equal(2, music.Queue.Count(Guild)); // kept
 
-        var again = Opt("discojelly-disconnect");
+        var again = Opt("disconnect");
         await registry.DispatchAsync(again);
         Assert.Contains("Not connected", again.Responses.Single().Content, StringComparison.Ordinal);
     }
@@ -173,14 +173,14 @@ public sealed class MusicUtilityTests
         var (harness, registry, _) = Build(out _);
         var before = registry.Count;
 
-        var help = Opt("discojelly-help");
+        var help = Opt("help");
         await registry.DispatchAsync(help);
 
         Assert.NotNull(help.LastEmbed);
         Assert.Contains($"{before} commands available", help.Responses.Single().Content, StringComparison.Ordinal);
         Assert.Equal(before, help.LastEmbed!.Fields.Count()); // Fields is an array
-        Assert.True(help.LastEmbed.Fields.Any(f => f.Name == "/discojelly-summon"));
-        Assert.True(help.LastEmbed.Fields.Any(f => f.Name == "/discojelly-playlist"));
+        Assert.True(help.LastEmbed.Fields.Any(f => f.Name == "/summon"));
+        Assert.True(help.LastEmbed.Fields.Any(f => f.Name == "/playlist"));
         Assert.True(help.Responses.Single().Ephemeral);
         _ = h_unused(harness);
     }
@@ -191,7 +191,7 @@ public sealed class MusicUtilityTests
         var (harness, registry, music) = Build(out _);
         music.Queue.Enqueue(Guild, Tr("a"));
 
-        var status = Opt("discojelly-bot-status");
+        var status = Opt("bot-status");
         await registry.DispatchAsync(status);
 
         Assert.NotNull(status.LastEmbed);
@@ -210,12 +210,12 @@ public sealed class MusicUtilityTests
         music.Queue.Enqueue(Guild, Tr("t1"));
         _ = music.Queue.StartNext(Guild);
 
-        var np = Opt("discojelly-nowplaying");
+        var np = Opt("nowplaying");
         await registry.DispatchAsync(np);
         Assert.Contains("Now playing", np.Responses.Single().Content, StringComparison.Ordinal);
         Assert.Contains("Title t1", np.Responses.Single().Content, StringComparison.Ordinal);
 
-        var idle = Opt("discojelly-status");
+        var idle = Opt("status");
         await registry.DispatchAsync(idle); // current still set (no loop to clear it)
         Assert.Contains("Now playing", idle.Responses.Single().Content, StringComparison.Ordinal);
     }
@@ -225,7 +225,7 @@ public sealed class MusicUtilityTests
     {
         var (_, registry, _) = Build(out _);
 
-        var liked = Opt("discojelly-playliked");
+        var liked = Opt("playliked");
         await registry.DispatchAsync(liked);
 
         var content = liked.Responses.Single().Content;

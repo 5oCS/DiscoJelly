@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.DiscoJelly.Health;
 /// <summary>
 /// Background poller that keeps <see cref="HealthMonitoringService"/>
 /// honest (M6.4, issue #57): snapshots are demand-driven from the panel
-/// and /discojelly-health, but the gateway-outage alert can only fire if
+/// and /health, but the gateway-outage alert can only fire if
 /// someone is watching — this loop samples every 30 s (the cache TTL, so
 /// each poll is a fresh run) and lets the service's dedupe do the rest.
 /// Probe failures are logged and swallowed; the watch never crashes the
