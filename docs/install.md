@@ -16,7 +16,7 @@ workflow:
    - **URL** (always latest release):
      `https://github.com/5oCS/DiscoJelly/releases/latest/download/repository.json`
    - or pin a version:
-     `https://github.com/5oCS/DiscoJelly/releases/download/v0.1.1/repository.json`
+     `https://github.com/5oCS/DiscoJelly/releases/download/v0.1.2/repository.json`
 2. Dashboard → **Plugins → Catalog** → *DiscoJelly* → **Install**.
 3. When Jellyfin prompts, **restart the server**.
 4. Open **Dashboard → Plugins → DiscoJelly** and configure the Bot token
@@ -32,9 +32,9 @@ workflow:
   "guid": "<plugin id>",
   "name": "DiscoJelly",
   "versions": [{
-    "version": "0.1.1.0",
+    "version": "0.1.2.0",
     "targetAbi": "12.0.0.0",
-    "sourceUrl": ".../DiscoJelly-0.1.1.zip",
+    "sourceUrl": ".../DiscoJelly-0.1.2.zip",
     "checksum": "<MD5 of the zip>",
     "timestamp": "..."
   }]
@@ -121,4 +121,4 @@ this removes account links, audit history, and gamification stats.
 structural checks a broken release would trip (see issue #63): zip layout,
 assembly present, manifest schema/version/ABI agreement with the zip
 name, and the LICENSE/README/notices files Jellyfin and humans rely on.
-The v0.1.1 release was validated with it.
+The v0.1.2 release was validated with it.
