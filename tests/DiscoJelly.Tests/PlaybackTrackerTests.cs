@@ -21,6 +21,12 @@ public sealed class PlaybackTrackerTests
 {
     private sealed class RecordingSink : IPresenceSink
     {
+        // Per-user pipelines publish in parallel (their gates are per user),
+        // so this sink can be called from multiple threads at once — a plain
+        // List.Add loses entries under contention (was: TwoUsers flake on
+        // Windows CI, issue #97 PR notes).
+        private readonly object _sync = new();
+
         public List<object[]> Calls { get; } = new();
 
         public string Name => "recording";
@@ -34,19 +40,31 @@ public sealed class PlaybackTrackerTests
 
         public Task StartAsync(PresenceContext ctx, CancellationToken ct = default)
         {
-            Calls.Add(new object[] { "start", ctx });
+            lock (_sync)
+            {
+                Calls.Add(new object[] { "start", ctx });
+            }
+
             return Task.CompletedTask;
         }
 
         public Task UpdateAsync(PresenceState state, CancellationToken ct = default)
         {
-            Calls.Add(new object[] { "update", state });
+            lock (_sync)
+            {
+                Calls.Add(new object[] { "update", state });
+            }
+
             return Task.CompletedTask;
         }
 
         public Task StopAsync(PresenceContext ctx, bool immediate = false, CancellationToken ct = default)
         {
-            Calls.Add(new object[] { "stop", ctx, immediate });
+            lock (_sync)
+            {
+                Calls.Add(new object[] { "stop", ctx, immediate });
+            }
+
             return Task.CompletedTask;
         }
 
