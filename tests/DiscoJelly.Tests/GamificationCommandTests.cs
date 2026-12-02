@@ -100,7 +100,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-account",
+            CommandName = "account",
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(interaction);
@@ -137,7 +137,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-leaderboard",
+            CommandName = "leaderboard",
             DiscordUserId = DiscordUser,
             Options = new Dictionary<string, object?>
             {
@@ -171,7 +171,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-achievements",
+            CommandName = "achievements",
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(interaction);
@@ -250,7 +250,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var board = new FakeComponentInteraction
         {
-            CommandName = "discojelly-leaderboard",
+            CommandName = "leaderboard",
             DiscordUserId = DiscordUser,
             Options = new Dictionary<string, object?> { ["metric"] = "watch" },
         };
@@ -268,7 +268,7 @@ public sealed class GamificationCommandTests : IDisposable
     {
         var published = _registry.Definitions.Select(d => d.Name).ToList();
         Assert.Equal(
-            new[] { "discojelly-account", "discojelly-achievements", "discojelly-leaderboard" },
+            new[] { "account", "achievements", "leaderboard" },
             published);
         // ...while the registry still dispatches the component routes
         Assert.Equal(3 + 3 + (4 * 5), _registry.Count); // slash + privacy + refresh
@@ -291,7 +291,7 @@ public sealed class GamificationCommandTests : IDisposable
     {
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-account",
+            CommandName = "account",
             DiscordUserId = 999, // no link configured
         };
         await _registry.DispatchAsync(interaction);
@@ -308,7 +308,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var first = new FakeComponentInteraction
         {
-            CommandName = "discojelly-account",
+            CommandName = "account",
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(first);
@@ -316,7 +316,7 @@ public sealed class GamificationCommandTests : IDisposable
 
         var second = new FakeComponentInteraction
         {
-            CommandName = "discojelly-account",
+            CommandName = "account",
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(second); // same fake clock — still inside window
@@ -326,7 +326,7 @@ public sealed class GamificationCommandTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(6));
         var third = new FakeComponentInteraction
         {
-            CommandName = "discojelly-account",
+            CommandName = "account",
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(third);
@@ -338,7 +338,7 @@ public sealed class GamificationCommandTests : IDisposable
     {
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-leaderboard",
+            CommandName = "leaderboard",
             DiscordUserId = DiscordUser,
             Options = new Dictionary<string, object?> { ["metric"] = "bananas" },
         };
@@ -355,7 +355,7 @@ public sealed class GamificationCommandTests : IDisposable
         _config.Config.LeaderboardEphemeral = true;
         var interaction = new FakeComponentInteraction
         {
-            CommandName = "discojelly-leaderboard",
+            CommandName = "leaderboard",
             DiscordUserId = DiscordUser,
             Options = new Dictionary<string, object?> { ["metric"] = "watch" },
         };

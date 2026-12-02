@@ -30,9 +30,12 @@ DEFINITION_RE = re.compile(
     r'(?:new CommandDefinition|CommandDefinition\.With)\(\s*"([^"]+)"', re.S)
 COMPONENT_RE = re.compile(r'RegisterComponent\(\s*"([^"]+)"', re.S)
 
-# Slash commands live in one table (rows look like: | `/discojelly-x` | ... |)
-README_COMMAND_RE = re.compile(r"\|\s*`/?(discojelly-[a-z0-9:._-]+)`\s*\|")
-README_ANY_COMMAND_RE = re.compile(r"`(/?discojelly-[a-z0-9-]+)`")
+# Slash commands live in one table (rows look like: | `/play` | ... |)
+# Bare names since issue #97 removed the `discojelly-` prefix; the leading
+# slash is required so config-field spans (`SsoEnabled`) and component ids
+# (`dj-onb-approve`) are never mistaken for commands.
+README_COMMAND_RE = re.compile(r"\|\s*`/([a-z0-9][a-z0-9:._-]*)`\s*\|")
+README_ANY_COMMAND_RE = re.compile(r"`/([a-z0-9][a-z0-9:._-]*)`")
 
 
 def source_commands(root: Path = SRC) -> set[str]:

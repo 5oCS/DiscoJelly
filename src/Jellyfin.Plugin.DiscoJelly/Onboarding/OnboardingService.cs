@@ -461,7 +461,7 @@ public sealed class OnboardingService
             await SafeNotifyAsync(
                 request.DiscordId,
                 "Your onboarding request expired before it was reviewed. " +
-                "Run `/discojelly-request-access` again if you still want in.",
+                "Run `/request-access` again if you still want in.",
                 cancellationToken).ConfigureAwait(false);
         }
     }

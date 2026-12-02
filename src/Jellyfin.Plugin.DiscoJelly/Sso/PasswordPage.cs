@@ -66,7 +66,7 @@ public static class PasswordPage
                 "<h1>Set your Jellyfin password</h1>" +
                 errorHtml +
                 "<p class=\"muted\">This password link is invalid or expired. " +
-                "Ask for a new one with <code>/discojelly-password</code>.</p>");
+                "Ask for a new one with <code>/password</code>.</p>");
         }
 
         return Wrap(

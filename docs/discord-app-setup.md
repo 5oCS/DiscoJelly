@@ -83,6 +83,7 @@ Admin Dashboard → Plugins → DiscoJelly → Settings:
 
 | Field | Source |
 |---|---|
+| **Enable SSO** (`SsoEnabled`) | **Toggle ON first** — the "Sign in with Discord" login button only appears while this is enabled |
 | Discord Client ID | Application → OAuth2 |
 | Discord Client Secret | Application → OAuth2 (SecretStore-backed; never echoed) |
 | Bot Token | Bot tab (SecretStore-backed; never echoed) |
@@ -96,6 +97,7 @@ copy button — paste that into the Discord application's Redirects list.
 
 ## 6. Verification checklist
 
+- [ ] Enable SSO toggle on → "Sign in with Discord" appears on the login page
 - [ ] Redirect URI registered and identical to the value shown in plugin config
 - [ ] Bot token stored (status page shows the bot reachable when online)
 - [ ] Server Members Intent enabled; Presence Intent left off

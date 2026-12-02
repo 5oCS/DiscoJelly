@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.DiscoJelly.Commands;
 /// </summary>
 public interface IDiscoInteraction
 {
-    /// <summary>Invoked command name (e.g. <c>discojelly-ping</c>).</summary>
+    /// <summary>Invoked command name (e.g. <c>ping</c>).</summary>
     string CommandName { get; }
 
     /// <summary>Guild the interaction came from; null for DMs.</summary>

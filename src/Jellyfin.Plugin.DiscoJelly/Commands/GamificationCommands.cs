@@ -69,10 +69,10 @@ public sealed class GamificationCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "discojelly-account", "Your stats dashboard", HandleAccountAsync));
+            "account", "Your stats dashboard", HandleAccountAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-leaderboard",
+            "leaderboard",
             "Ranked stats",
             HandleLeaderboardAsync,
             new[]
@@ -86,7 +86,7 @@ public sealed class GamificationCommands
             }));
 
         registry.Register(new CommandDefinition(
-            "discojelly-achievements", "Your achievements", HandleAchievementsAsync));
+            "achievements", "Your achievements", HandleAchievementsAsync));
 
         // Privacy buttons on /account (exact custom ids).
         registry.RegisterComponent(

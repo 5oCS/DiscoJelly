@@ -56,55 +56,55 @@ public sealed class MusicUtilityCommands
         ArgumentNullException.ThrowIfNull(registry);
 
         registry.Register(new CommandDefinition(
-            "discojelly-summon",
+            "summon",
             "Join (or move to) your voice channel",
             interaction => RespondAsync(interaction, HandleSummonAsync)));
 
         registry.Register(CommandDefinition.With(
-            "discojelly-disconnect",
+            "disconnect",
             "Leave the voice channel",
             new CommandParameter("clear", "Also clear the queue", CommandParameterType.Boolean),
             interaction => RespondAsync(interaction, HandleDisconnectAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-random",
+            "random",
             "Queue a random track from the library",
             interaction => RespondAsync(interaction, HandleRandomAsync)));
 
         registry.Register(CommandDefinition.With(
-            "discojelly-volume",
+            "volume",
             "Set playback volume (applies immediately)",
             new CommandParameter("percent", "0-100", CommandParameterType.Integer, Required: true),
             interaction => RespondAsync(interaction, HandleVolumeAsync)));
 
         registry.Register(CommandDefinition.With(
-            "discojelly-playlist",
+            "playlist",
             "Save, load, or list named playlists (action: save|load|list)",
             new CommandParameter("action", "save | load | list", CommandParameterType.String, Required: true),
             HandlePlaylistAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-playliked",
+            "playliked",
             "Play your Jellyfin favorites",
             interaction => RespondAsync(interaction, HandlePlayLikedAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-bot-status",
+            "bot-status",
             "Music bot health: latency, voice, queue, ffmpeg",
             HandleBotStatusAsync));
 
         registry.Register(new CommandDefinition(
-            "discojelly-nowplaying",
+            "nowplaying",
             "What is playing right now (with voice info)",
             interaction => RespondAsync(interaction, HandleNowPlayingAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-status",
+            "status",
             "Alias of nowplaying with voice channel info",
             interaction => RespondAsync(interaction, HandleNowPlayingAsync)));
 
         registry.Register(new CommandDefinition(
-            "discojelly-help",
+            "help",
             "Show every command (generated from the registry)",
             HandleHelpAsync));
     }
@@ -214,7 +214,7 @@ public sealed class MusicUtilityCommands
         {
             // Covers both "identity unavailable" and "never linked" — the
             // remediation is identical.
-            return ("Link your Jellyfin account first (admin: `/discojelly-linkcode`, you: `/discojelly-linkclaim`), then try again.", true);
+            return ("Link your Jellyfin account first (admin: `/linkcode`, you: `/linkclaim`), then try again.", true);
         }
 
         var channel = _voiceChannelOf(i);
@@ -244,8 +244,8 @@ public sealed class MusicUtilityCommands
         if (info is null)
         {
             return snapshot.VoiceConnected
-                ? ("Nothing is playing. Try `/discojelly-play`.", false)
-                : ("Not in a voice channel. `/discojelly-summon` me first.", false);
+                ? ("Nothing is playing. Try `/play`.", false)
+                : ("Not in a voice channel. `/summon` me first.", false);
         }
 
         var elapsed = info.Elapsed is { } e

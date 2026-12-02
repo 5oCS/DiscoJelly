@@ -43,8 +43,14 @@ public static class SsoLoginScript
       credentials: 'same-origin',
       body: JSON.stringify(apiClientDevice())
     }).then(function (r) {
-      if (!r.ok) { throw new Error('HTTP ' + r.status); }
-      return r.json();
+      if (r.ok) { return r.json(); }
+      // Surface the server's reason (e.g. "Discord SSO is disabled.")
+      // instead of an opaque HTTP status (issue #97).
+      return r.json()
+        .catch(function () { return {}; })
+        .then(function (err) {
+          throw new Error((err && err.error) || ('HTTP ' + r.status));
+        });
     }).then(function (data) {
       window.location.assign(data.AuthorizeUrl);
     }).catch(function (err) {

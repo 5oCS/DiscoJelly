@@ -5,7 +5,7 @@ using Jellyfin.Plugin.DiscoJelly.Health;
 namespace Jellyfin.Plugin.DiscoJelly.Commands;
 
 /// <summary>
-/// <c>/discojelly-health</c> (M6.4, issue #57): ephemeral health snapshot
+/// <c>/health</c> (M6.4, issue #57): ephemeral health snapshot
 /// for administrators. Authorization ladder, fail closed: a configured
 /// admin role (RoleAdminIds) or onboarding-owner role
 /// (OnboardingOwnerRoleIds), otherwise the Manage Server permission —
@@ -31,7 +31,7 @@ public sealed class HealthCommands
     {
         ArgumentNullException.ThrowIfNull(registry);
         registry.Register(new CommandDefinition(
-            "discojelly-health",
+            "health",
             "DiscoJelly health snapshot (admin)",
             HandleAsync));
     }

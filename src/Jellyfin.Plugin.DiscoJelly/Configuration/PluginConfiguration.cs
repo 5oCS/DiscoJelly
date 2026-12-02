@@ -274,7 +274,7 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     /// issue #55). Default 30; bounded 5–1440.</summary>
     public int PasswordTicketTtlMinutes { get; set; } = 30;
 
-    /// <summary>Whether /discojelly-password tickets revoke the user's
+    /// <summary>Whether /password tickets revoke the user's
     /// other sessions when applied (M6, issue #55). Default true.</summary>
     public bool PasswordRevokeSessionsDefault { get; set; } = true;
 

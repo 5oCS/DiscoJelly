@@ -82,59 +82,59 @@ Slash commands publish to Discord subject to scope/allowlist; admin commands fai
 
 | Command | Description |
 |---|---|
-| `/discojelly-play` | Search the library and queue the first hits (auto-starts when idle) |
-| `/discojelly-pause` | Pause music playback |
-| `/discojelly-resume` | Resume music playback |
-| `/discojelly-skip` | Skip the current track |
-| `/discojelly-stop` | Stop playback and leave the voice channel |
-| `/discojelly-remove` | Drop one queued track (1-based position) |
-| `/discojelly-move` | Move a queued track to a new position |
-| `/discojelly-shuffle` | Shuffle the upcoming queue |
-| `/discojelly-queue` | Show the music queue |
-| `/discojelly-disconnect` | Leave the voice channel (optionally wipe the queue) |
-| `/discojelly-volume` | Set volume 0-100 (live transcode restart) |
-| `/discojelly-playlist` | Named playlists (save / load / list; JSON file survives restarts) |
-| `/discojelly-random` | Queue a random track from the library |
-| `/discojelly-playliked` | Play your Jellyfin favorites |
-| `/discojelly-summon` | Join (or move to) your voice channel |
-| `/discojelly-nowplaying` | What is playing right now (with voice info) |
-| `/discojelly-status` | Alias of nowplaying with voice channel info |
-| `/discojelly-bot-status` | Music bot health: latency, voice, queue, ffmpeg |
-| `/discojelly-help` | Show every command (generated from the registry) |
+| `/play` | Search the library and queue the first hits (auto-starts when idle) |
+| `/pause` | Pause music playback |
+| `/resume` | Resume music playback |
+| `/skip` | Skip the current track |
+| `/stop` | Stop playback and leave the voice channel |
+| `/remove` | Drop one queued track (1-based position) |
+| `/move` | Move a queued track to a new position |
+| `/shuffle` | Shuffle the upcoming queue |
+| `/queue` | Show the music queue |
+| `/disconnect` | Leave the voice channel (optionally wipe the queue) |
+| `/volume` | Set volume 0-100 (live transcode restart) |
+| `/playlist` | Named playlists (save / load / list; JSON file survives restarts) |
+| `/random` | Queue a random track from the library |
+| `/playliked` | Play your Jellyfin favorites |
+| `/summon` | Join (or move to) your voice channel |
+| `/nowplaying` | What is playing right now (with voice info) |
+| `/status` | Alias of nowplaying with voice channel info |
+| `/bot-status` | Music bot health: latency, voice, queue, ffmpeg |
+| `/help` | Show every command (generated from the registry) |
 
 ### Accounts & SSO
 
 | Command | Description |
 |---|---|
-| `/discojelly-sso` | Sign in to Jellyfin with Discord |
-| `/discojelly-accounts` | Link your Jellyfin and Discord accounts |
-| `/discojelly-linkcode` | Issue a one-time code linking a Jellyfin user to Discord (admin) |
-| `/discojelly-linkclaim` | Claim a link code to connect your Discord account to Jellyfin |
-| `/discojelly-password` | Get a link to set your Jellyfin password (admin: pass a username) |
-| `/discojelly-request-access` | Ask for a Jellyfin account (reviewed by the server owners) |
+| `/sso` | Sign in to Jellyfin with Discord |
+| `/accounts` | Link your Jellyfin and Discord accounts |
+| `/linkcode` | Issue a one-time code linking a Jellyfin user to Discord (admin) |
+| `/linkclaim` | Claim a link code to connect your Discord account to Jellyfin |
+| `/password` | Get a link to set your Jellyfin password (admin: pass a username) |
+| `/request-access` | Ask for a Jellyfin account (reviewed by the server owners) |
 
 ### Gamification
 
 | Command | Description |
 |---|---|
-| `/discojelly-account` | Your stats dashboard |
-| `/discojelly-leaderboard` | Ranked stats |
-| `/discojelly-achievements` | Your achievements |
-| `/discojelly-gamification` | Leaderboards and achievements |
+| `/account` | Your stats dashboard |
+| `/leaderboard` | Ranked stats |
+| `/achievements` | Your achievements |
+| `/gamification` | Leaderboards and achievements |
 
 ### Presence
 
 | Command | Description |
 |---|---|
-| `/discojelly-presence` | Show what you are watching on Discord |
+| `/presence` | Show what you are watching on Discord |
 
 ### Status & administration
 
 | Command | Description |
 |---|---|
-| `/discojelly-ping` | Check that DiscoJelly is alive |
-| `/discojelly-health` | DiscoJelly health snapshot (admin) |
-| `/discojelly-audit` | Recent DiscoJelly audit entries (admin) |
+| `/ping` | Check that DiscoJelly is alive |
+| `/health` | DiscoJelly health snapshot (admin) |
+| `/audit` | Recent DiscoJelly audit entries (admin) |
 
 Component routes are dispatched but never published as slash commands: the onboarding review buttons `dj-onb-approve` / `dj-onb-reject`, the leaderboard refresh `discojelly:lb:refresh:<metric>:<period>`, and the privacy buttons `discojelly:privacy:public`, `discojelly:privacy:private`, `discojelly:privacy:anonymous`.
 
@@ -173,7 +173,7 @@ Play Jellyfin's own audio in Discord voice channels, in-process: **Jellyfin item
 **Behavior decisions**
 
 - **Duplicates are allowed** in the queue — remove by position instead.
-- **Stop keeps the queue**; a later `/discojelly-play` resumes where the party left off. `/discojelly-disconnect clear:true` wipes it. Queue state is **in-memory** — a plugin restart loses the queue (known limitation).
+- **Stop keeps the queue**; a later `/play` resumes where the party left off. `/disconnect clear:true` wipes it. Queue state is **in-memory** — a plugin restart loses the queue (known limitation).
 - **Idle auto-leave**: no track + (empty channel or idle window elapsed, default 300 s) → the bot leaves voice.
 - **Bridge**: `POST /DiscoJelly/api/music/enqueue {itemId}` (Jellyfin-auth) drops the item into the caller's guild queue when their Discord account is linked; Jellyfin-side pause/resume map onto the Discord queue and stop **skips** the current track.
 - **Scrobbling**: bot playback is reported into the caller's Jellyfin session, attributed via the linked requester (`MusicAttributeToUser`). Unlinked requesters: **skip** (default) or a configured **service** user (`MusicScrobbleUnlinked`).
@@ -181,15 +181,15 @@ Play Jellyfin's own audio in Discord voice channels, in-process: **Jellyfin item
 
 ### SSO & account linking (M2/M6)
 
-- `/discojelly-sso` runs OAuth2 + PKCE with Discord; role mapping grants Jellyfin access by Discord role (M2.6).
-- `/discojelly-linkcode <user>` (Manage Server) mints a one-time code for a Jellyfin user — valid `LinkCodeTtlMinutes` (default 10), shown once, stored only as a SHA-256 hash.
-- `/discojelly-linkclaim <code>` — any Discord member claims a code, binding their identity to that Jellyfin account. Uniqueness is enforced in both directions; codes are consumed atomically (single use).
-- `/discojelly-password [user]` — self (linked) or admin (Manage Server, with a username) issues a set-password link. The embedded page (`/DiscordAuth/PasswordPage?token=…`) applies it, revokes other sessions when enabled (default), and locks a ticket after 5 failed attempts. Links are hashed, single-use, valid `PasswordTicketTtlMinutes` (default 30).
+- `/sso` runs OAuth2 + PKCE with Discord; role mapping grants Jellyfin access by Discord role (M2.6).
+- `/linkcode <user>` (Manage Server) mints a one-time code for a Jellyfin user — valid `LinkCodeTtlMinutes` (default 10), shown once, stored only as a SHA-256 hash.
+- `/linkclaim <code>` — any Discord member claims a code, binding their identity to that Jellyfin account. Uniqueness is enforced in both directions; codes are consumed atomically (single use).
+- `/password [user]` — self (linked) or admin (Manage Server, with a username) issues a set-password link. The embedded page (`/DiscordAuth/PasswordPage?token=…`) applies it, revokes other sessions when enabled (default), and locks a ticket after 5 failed attempts. Links are hashed, single-use, valid `PasswordTicketTtlMinutes` (default 30).
 - The M2 `/admin-link` stopgap endpoint is **retired** (404) — linking is SQLite-backed through the M6.1 service.
 
 ### Onboarding (M6)
 
-1. A member runs `/discojelly-request-access`.
+1. A member runs `/request-access`.
 2. The configured **owner roles** get a DM with `dj-onb-approve` / `dj-onb-reject` buttons (fallback: the **review channel** if DMs are closed).
 3. Approve creates a non-admin Jellyfin user (username from Discord with a collision suffix), links it directly, applies the role mapping, grants **Default library IDs** when the mapping grants none, and DMs the requester their password setup link.
 4. Reject DMs the requester (optional reason) and starts the **rejection cooldown** (default 24 h). Pending requests expire after **expiry hours** (default 48) with a notice.
@@ -206,9 +206,9 @@ One pending request per Discord user; every transition lands in the audit log; b
 
 ### Health & audit (M6)
 
-- **Health section** → *Refresh snapshot* shows per-subsystem probes (gateway + latency, voice, queue, playback recency, presence, database, ffmpeg, secrets), cached 30 s server-side; `/discojelly-health` returns the same snapshot (admin-only, ephemeral).
+- **Health section** → *Refresh snapshot* shows per-subsystem probes (gateway + latency, voice, queue, playback recency, presence, database, ffmpeg, secrets), cached 30 s server-side; `/health` returns the same snapshot (admin-only, ephemeral).
 - **Outage alert**: gateway down past *Outage alert threshold* (default 120 s) → one message per incident to *Outage alert channel*.
-- `/discojelly-audit [count]` — recent audit entries (admin-only). Link, password, onboarding and config changes are recorded; a redaction filter (tokens, JWTs, key=value secrets) keeps secrets out of the table. Retention: *Audit retention days* (default 365), purged at startup.
+- `/audit [count]` — recent audit entries (admin-only). Link, password, onboarding and config changes are recorded; a redaction filter (tokens, JWTs, key=value secrets) keeps secrets out of the table. Retention: *Audit retention days* (default 365), purged at startup.
 
 ### Rate limits (M6)
 
@@ -225,8 +225,8 @@ One in-memory sliding-window limiter (single-node; HA deployments need a shared 
 | Symptom | Fix |
 |---|---|
 | Voice won't connect / `opus` errors | Native libs missing — follow [docs/voice-natives.md](docs/voice-natives.md) |
-| `/discojelly-bot-status` shows ffmpeg missing | Install `ffmpeg` or set the path in Music config (the container ships `jellyfin-ffmpeg`) |
-| Gateway shows disconnected | Check the bot token (SecretStore, not a config file) and the intents checklist above; live state: config page Health panel or `/discojelly-health` |
+| `/bot-status` shows ffmpeg missing | Install `ffmpeg` or set the path in Music config (the container ships `jellyfin-ffmpeg`) |
+| Gateway shows disconnected | Check the bot token (SecretStore, not a config file) and the intents checklist above; live state: config page Health panel or `/health` |
 | Presence never appears | Confirm the user completed the presence link, the toggle is on, and a public artwork URL is set; check opt-out lists |
 | Commands refused outside your server | Command scope must be `global` or the guild must be in the allowlist |
 | Rate-limit replies (`retryAfter`) | Per-operation windows live under `RateLimits`; Discord REST fan-out is bounded by `DiscordApiMaxConcurrency` |
