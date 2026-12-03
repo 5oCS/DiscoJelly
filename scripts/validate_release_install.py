@@ -12,7 +12,7 @@ zip mode (install-load of the artifact itself):
 
 repository mode (the "add a plugin repository URL" flow — issue #91):
     python3 scripts/validate_release_install.py \\
-        --repository-url https://github.com/5oCS/DiscoJelly/releases/download/v0.1.2/repository.json
+        --repository-url https://github.com/5oCS/DiscoJelly/releases/download/v0.1.3/repository.json
     Boots clean, registers the repository via POST /Repositories (what the
     dashboard's "Add Repository" does), asserts the package shows up in
     GET /Packages (what the catalog page renders — the "installable"

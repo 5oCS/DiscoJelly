@@ -7,7 +7,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512bd4?logo=dotnet&logoColor=white)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-> **Status: v0.1.2 — all milestones M0–M7 shipped.** Music, Rich Presence, SSO, gamification, accounts, onboarding, and admin tooling are functional and covered by unit + live container tests. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
+> **Status: v0.1.3 — all milestones M0–M7 shipped.** Music, Rich Presence, SSO, gamification, accounts, onboarding, and admin tooling are functional and covered by unit + live container tests. See the [epic](https://github.com/5oCS/DiscoJelly/issues/1) for the full plan.
 
 ## Feature matrix
 
