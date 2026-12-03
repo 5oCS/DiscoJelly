@@ -384,7 +384,7 @@ public class DiscordAuthController : ControllerBase
         });
 
         _logger.LogInformation("SSO established session for {User} (Discord {DiscordId}).", user.Username, discordUser.Id);
-        return Html(SsoCallbackPage.Render(nonce, BuildBaseUrl()));
+        return Html(SsoCallbackPage.Render(nonce));
     }
 
     /// <summary>

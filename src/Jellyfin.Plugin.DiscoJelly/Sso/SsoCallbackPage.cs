@@ -15,16 +15,12 @@ public static class SsoCallbackPage
 {
     /// <summary>Renders the handoff page.</summary>
     /// <param name="nonce">One-time handoff nonce.</param>
-    /// <param name="baseUrl">Jellyfin base URL (scheme://host).</param>
     /// <returns>HTML.</returns>
-    public static string Render(string nonce, string baseUrl)
+    public static string Render(string nonce)
     {
         ArgumentException.ThrowIfNullOrEmpty(nonce);
-        ArgumentException.ThrowIfNullOrEmpty(baseUrl);
-        baseUrl = baseUrl.TrimEnd('/');
 
         var nonceJson = ToJson(nonce);
-        var baseJson = ToJson(baseUrl);
 
         return $$"""
 <!DOCTYPE html>
@@ -39,15 +35,22 @@ public static class SsoCallbackPage
 <script>
 (function () {
   var NONCE = {{nonceJson}};
-  var BASE = {{baseJson}};
   var statusEl = document.getElementById('sso-status');
   function fail(message) {
     statusEl.textContent = message;
     statusEl.style.color = '#b00020';
   }
+  // Resolve every URL against the origin this page was actually served
+  // from. A server-computed base URL breaks behind reverse proxies that
+  // rewrite scheme or host: the browser then refuses the iframe and the
+  // handoff call as mixed content / cross-origin ("Failed to fetch") even
+  // though this page itself loaded fine (issue #106).
+  var prefix = location.pathname.replace(/\/DiscordAuth\/Callback\/?$/, '');
+  var handoffUrl = prefix + '/DiscordAuth/Handoff';
+  var webUrl = prefix + '/web/index.html';
   var iframe = document.createElement('iframe');
   iframe.style.display = 'none';
-  iframe.src = BASE + '/web/index.html';
+  iframe.src = webUrl;
   document.body.appendChild(iframe);
   var tries = 0;
   var timer = setInterval(function () {
@@ -65,6 +68,37 @@ public static class SsoCallbackPage
       fail('Timed out initializing the Jellyfin client. Close this tab and sign in again.');
     }
   }, 500);
+  function postHandoff(attempt, payload) {
+    return fetch(handoffUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      if (r.ok) return r.json();
+      // HTTP-level failure: surface the server's own message so the
+      // next report is actionable instead of a bare status number.
+      return r.text().then(function (body) {
+        throw new Error('handoff status ' + r.status + (body ? ' — ' + body.slice(0, 300) : ''));
+      }, function () {
+        throw new Error('handoff status ' + r.status);
+      });
+    }).catch(function (err) {
+      // fetch() rejects with TypeError on connection-level failures
+      // ("Failed to fetch"): reset connections, HTTP/2 blips, proxy
+      // restarts. Retry those; HTTP errors surface immediately above.
+      var network = err instanceof TypeError;
+      if (network && attempt < 2) {
+        return new Promise(function (resolve) {
+          setTimeout(resolve, 400 * (attempt + 1));
+        }).then(function () { return postHandoff(attempt + 1, payload); });
+      }
+      if (network) {
+        throw new Error('could not reach ' + location.host + ' (network error) — if a reverse proxy sits in front of Jellyfin, confirm it forwards POST ' + handoffUrl);
+      }
+      throw err;
+    });
+  }
   function handOff(creds, deviceId) {
     var appName = 'Jellyfin Web';
     var appVersion = '12.0.0.0';
@@ -75,28 +109,21 @@ public static class SsoCallbackPage
         deviceName = ApiClient.deviceName() || deviceName;
       }
     } catch (e) { /* fall back to defaults */ }
-    fetch(BASE + '/DiscordAuth/Handoff', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        Nonce: NONCE,
-        AppName: appName,
-        AppVersion: appVersion,
-        DeviceId: deviceId,
-        DeviceName: deviceName
-      })
-    }).then(function (r) {
-      if (!r.ok) throw new Error('handoff status ' + r.status);
-      return r.json();
-    }).then(function (result) {
+    var payload = {
+      Nonce: NONCE,
+      AppName: appName,
+      AppVersion: appVersion,
+      DeviceId: deviceId,
+      DeviceName: deviceName
+    };
+    postHandoff(0, payload).then(function (result) {
       var server = creds.Servers[0];
       server.AccessToken = result.AccessToken;
       server.UserId = result.UserId;
       localStorage.setItem('jellyfin_credentials', JSON.stringify(creds));
       localStorage.setItem('enableAutoLogin', 'true');
       statusEl.textContent = 'Signed in. Redirecting…';
-      window.location.replace(BASE + '/web/index.html');
+      window.location.replace(webUrl);
     }).catch(function (err) {
       fail('Could not complete sign-in (' + err.message + '). Close this tab and sign in again.');
     });
