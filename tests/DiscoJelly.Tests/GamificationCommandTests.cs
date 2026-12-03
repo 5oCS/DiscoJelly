@@ -275,7 +275,7 @@ public sealed class GamificationCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownComponent_IsIgnoredNotThrown()
+    public async Task UnknownComponent_AcknowledgedEphemerallyNotThrown()
     {
         var interaction = new FakeComponentInteraction
         {
@@ -283,7 +283,12 @@ public sealed class GamificationCommandTests : IDisposable
             DiscordUserId = DiscordUser,
         };
         await _registry.DispatchAsync(interaction);
-        Assert.Empty(interaction.Responses);
+
+        // Never throws — and answers instead of staying silent, so Discord
+        // does not show "The application did not respond" (issue #105).
+        var response = Assert.Single(interaction.Responses);
+        Assert.Contains("isn't registered", response.Content, StringComparison.Ordinal);
+        Assert.True(response.Ephemeral);
     }
 
     [Fact]

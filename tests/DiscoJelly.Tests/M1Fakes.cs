@@ -65,9 +65,35 @@ internal sealed class FakeInteraction : IDiscoInteraction
 
     public List<(string Content, bool Ephemeral)> Responses { get; } = new();
 
+    // Realistic ack state: both a defer and a response mark the
+    // interaction as answered (Discord's HasResponded semantics), while
+    // ResponseSent stays false after a defer alone so the registry's
+    // no-output safety net can fire.
+    public bool HasResponded { get; private set; }
+
+    public int DeferCalls { get; private set; }
+
+    public bool DeferEphemeral { get; private set; }
+
+    public bool ResponseSent => Responses.Count > 0 || LastEmbed is not null;
+
+    public Task DeferAsync(bool ephemeral)
+    {
+        if (HasResponded)
+        {
+            return Task.CompletedTask;
+        }
+
+        DeferCalls++;
+        DeferEphemeral = ephemeral;
+        HasResponded = true;
+        return Task.CompletedTask;
+    }
+
     public Task RespondAsync(string content, bool ephemeral)
     {
         Responses.Add((content, ephemeral));
+        HasResponded = true;
         return Task.CompletedTask;
     }
 
@@ -77,6 +103,7 @@ internal sealed class FakeInteraction : IDiscoInteraction
     {
         LastEmbed = embed;
         Responses.Add((content, ephemeral));
+        HasResponded = true;
         return Task.CompletedTask;
     }
 }

@@ -12,6 +12,12 @@ internal sealed class DiscoInteraction : IDiscoInteraction
 {
     private readonly SocketInteraction _interaction;
 
+    // Set once the registry has claimed this interaction with a defer;
+    // handler output then travels as a followup instead of the initial
+    // response (Discord rejects a second RespondAsync).
+    private bool _deferred;
+    private bool _deferredFollowupSent;
+
     public DiscoInteraction(SocketInteraction interaction)
     {
         _interaction = interaction;
@@ -35,6 +41,15 @@ internal sealed class DiscoInteraction : IDiscoInteraction
     public SocketInteraction Raw => _interaction;
 
     /// <inheritdoc />
+    public bool HasResponded => _interaction.HasResponded;
+
+    /// <inheritdoc />
+    public bool ResponseSent =>
+        !_deferred
+            ? _interaction.HasResponded
+            : _deferredFollowupSent;
+
+    /// <inheritdoc />
     public IReadOnlyDictionary<string, object?> Options
     {
         get
@@ -55,13 +70,26 @@ internal sealed class DiscoInteraction : IDiscoInteraction
     }
 
     /// <inheritdoc />
+    public async Task DeferAsync(bool ephemeral)
+    {
+        if (_interaction.HasResponded)
+        {
+            return;
+        }
+
+        await _interaction.DeferAsync(ephemeral).ConfigureAwait(false);
+        _deferred = true;
+    }
+
+    /// <inheritdoc />
     public Task RespondAsync(string content, bool ephemeral) =>
-        _interaction.RespondAsync(content, ephemeral: ephemeral);
+        RespondCoreAsync(content, null, null, ephemeral);
 
     /// <inheritdoc />
     public Task RespondAsync(string content, Discord.Embed embed, bool ephemeral) =>
-        _interaction.RespondAsync(content, embed: embed, ephemeral: ephemeral);
+        RespondCoreAsync(content, embed, null, ephemeral);
 
+    /// <inheritdoc />
     public Task RespondAsync(
         string content,
         Discord.Embed embed,
@@ -80,10 +108,51 @@ internal sealed class DiscoInteraction : IDiscoInteraction
             components = builder.Build();
         }
 
-        return _interaction.RespondAsync(
-            content,
+        return RespondCoreAsync(content, embed, components, ephemeral);
+    }
+
+    /// <summary>
+    /// Routes handler output to the right Discord call for the current
+    /// state: direct response when nothing was sent yet, followup (with the
+    /// handler's own ephemeral flag) when the registry already deferred, and
+    /// followup for a late second reply. After a defer the placeholder
+    /// "thinking..." response is deleted so no public spinner lingers and an
+    /// ephemeral followup can never sit next to a public placeholder.
+    /// </summary>
+    private async Task RespondCoreAsync(
+        string? content,
+        Discord.Embed? embed,
+        Discord.MessageComponent? components,
+        bool ephemeral)
+    {
+        if (!_interaction.HasResponded)
+        {
+            await _interaction.RespondAsync(
+                content,
+                embed: embed,
+                components: components,
+                ephemeral: ephemeral).ConfigureAwait(false);
+            return;
+        }
+
+        await _interaction.FollowupAsync(
+            text: content,
             embed: embed,
-            components: components,
-            ephemeral: ephemeral);
+            ephemeral: ephemeral,
+            components: components).ConfigureAwait(false);
+
+        if (_deferred && !_deferredFollowupSent)
+        {
+            _deferredFollowupSent = true;
+            try
+            {
+                await _interaction.DeleteOriginalResponseAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Best-effort cleanup: the followup already delivered the
+                // output; a lingering placeholder is cosmetic only.
+            }
+        }
     }
 }
