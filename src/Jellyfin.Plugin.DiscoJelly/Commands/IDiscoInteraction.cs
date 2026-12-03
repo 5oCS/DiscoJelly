@@ -41,6 +41,32 @@ public interface IDiscoInteraction
     ulong? DiscordUserId => Raw?.User?.Id;
 
     /// <summary>
+    /// True once the interaction's initial response has been sent — either
+    /// a direct <see cref="RespondAsync"/> or a <see cref="DeferAsync"/>.
+    /// Registry code uses this to avoid acknowledging twice.
+    /// </summary>
+    bool HasResponded => false;
+
+    /// <summary>
+    /// True once handler-visible output (a response or followup) has been
+    /// sent. After a registry-initiated defer this stays false until the
+    /// handler actually replies, letting the registry catch a handler that
+    /// finished without producing output instead of leaving Discord's
+    /// "thinking..." placeholder up forever.
+    /// </summary>
+    bool ResponseSent => true;
+
+    /// <summary>
+    /// Acknowledges the interaction without producing the final message yet
+    /// (Discord's 3-second window). The handler's first
+    /// <see cref="RespondAsync"/> then delivers the real output. Callers
+    /// must check <see cref="HasResponded"/> first.
+    /// </summary>
+    /// <param name="ephemeral">Whether the deferred response is only visible to the invoker.</param>
+    /// <returns>Task.</returns>
+    Task DeferAsync(bool ephemeral) => Task.CompletedTask;
+
+    /// <summary>
     /// Responds to the interaction (first response only).
     /// </summary>
     /// <param name="content">Message body.</param>

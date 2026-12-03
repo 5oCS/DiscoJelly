@@ -10,12 +10,12 @@ namespace DiscoJelly.Tests;
 public sealed class CommandRegistryTests
 {
     private static (CommandRegistry Registry, FakeConfigProvider Config, CapturingLogger<CommandRegistry> Log)
-        Make(Action<FakeConfigProvider>? configure = null)
+        Make(Action<FakeConfigProvider>? configure = null, int deferThresholdMs = CommandRegistry.DefaultDeferThresholdMs)
     {
         var config = new FakeConfigProvider();
         configure?.Invoke(config);
         var log = new CapturingLogger<CommandRegistry>();
-        return (new CommandRegistry(log, config), config, log);
+        return (new CommandRegistry(log, config, deferThresholdMs), config, log);
     }
 
     [Fact]
@@ -40,13 +40,78 @@ public sealed class CommandRegistryTests
     }
 
     [Fact]
-    public async Task Dispatch_UnknownCommand_IsIgnored()
+    public async Task Dispatch_UnknownCommand_AcknowledgedEphemerally_NotSilent()
     {
         var (registry, _, log) = Make(c => c.Config.CommandScope = CommandScope.Global);
 
-        await registry.DispatchAsync(new FakeInteraction { CommandName = "nope" });
+        var interaction = new FakeInteraction { CommandName = "nope" };
+        await registry.DispatchAsync(interaction);
 
         Assert.True(log.Contains("Unknown command"));
+        var response = Assert.Single(interaction.Responses);
+        Assert.Contains("isn't registered", response.Content, StringComparison.Ordinal);
+        Assert.True(response.Ephemeral);
+    }
+
+    [Fact]
+    public async Task SlowHandler_IsDeferredWithinWindow_ThenAnswered()
+    {
+        // 50 ms threshold vs 200 ms handler: the defer must land while the
+        // handler is still running (issue #105 — "failed to respond").
+        var (registry, _, _) = Make(
+            c => c.Config.CommandScope = CommandScope.Global,
+            deferThresholdMs: 50);
+        registry.Register(new CommandDefinition(
+            "discojelly-slow",
+            "test",
+            async i =>
+            {
+                await Task.Delay(200);
+                await i.RespondAsync("slow result", ephemeral: true);
+            }));
+
+        var interaction = new FakeInteraction { CommandName = "discojelly-slow" };
+        await registry.DispatchAsync(interaction);
+
+        Assert.Equal(1, interaction.DeferCalls);
+        var response = Assert.Single(interaction.Responses);
+        Assert.Equal("slow result", response.Content);
+        Assert.True(response.Ephemeral);
+    }
+
+    [Fact]
+    public async Task HandlerWithoutOutput_GetsExplicitNotice()
+    {
+        var (registry, _, _) = Make(c => c.Config.CommandScope = CommandScope.Global);
+        registry.Register(new CommandDefinition(
+            "discojelly-mute",
+            "test",
+            _ => Task.CompletedTask)); // returns without ever responding
+
+        var interaction = new FakeInteraction { CommandName = "discojelly-mute" };
+        await registry.DispatchAsync(interaction);
+
+        var response = Assert.Single(interaction.Responses);
+        Assert.Contains("without a response", response.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SlowHandlerWithoutOutput_IsAnsweredAfterDefer_NotLeftHanging()
+    {
+        var (registry, _, _) = Make(
+            c => c.Config.CommandScope = CommandScope.Global,
+            deferThresholdMs: 50);
+        registry.Register(new CommandDefinition(
+            "discojelly-slow-mute",
+            "test",
+            _ => Task.Delay(200))); // slow, then silent
+
+        var interaction = new FakeInteraction { CommandName = "discojelly-slow-mute" };
+        await registry.DispatchAsync(interaction);
+
+        Assert.Equal(1, interaction.DeferCalls);
+        var response = Assert.Single(interaction.Responses);
+        Assert.Contains("without a response", response.Content, StringComparison.Ordinal);
     }
 
     [Fact]
