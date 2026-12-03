@@ -196,9 +196,31 @@ public sealed class AudioPipelineTests
         }
 
         controls.IsPaused = true;
-        await Task.Delay(60); // let any in-flight chunk land
+
+        // The pipeline may already be past its pause check with one read in
+        // flight, so wait for the sink to STOP growing (stability) rather
+        // than betting on a fixed grace period — a fixed window races on
+        // loaded CI runners (seen: 15360 sampled, 19200 landed late).
         var atPause = sink.Length;
-        await Task.Delay(80);
+        var stableSince = Environment.TickCount64;
+        var deadline = stableSince + 5_000;
+        while (Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(25);
+            var now = sink.Length;
+            if (now != atPause)
+            {
+                atPause = now; // in-flight chunk landed — restart stability
+                stableSince = Environment.TickCount64;
+            }
+            else if (Environment.TickCount64 - stableSince >= 150)
+            {
+                break; // parked in the pause poll
+            }
+        }
+
+        Assert.True(Environment.TickCount64 < deadline, "pipeline never settled into pause");
+        await Task.Delay(100);
         Assert.Equal(atPause, sink.Length); // nothing consumed while paused
 
         controls.IsPaused = false;
