@@ -13,8 +13,8 @@ Schema reference: https://repo.jellyfin.org/files/plugin/manifest.json
 
 Usage:
     python3 scripts/make_repo_catalog.py \\
-        --zip dist/DiscoJelly-0.1.2.zip \\
-        --source-url https://github.com/5oCS/DiscoJelly/releases/download/v0.1.2/DiscoJelly-0.1.2.zip \\
+        --zip dist/DiscoJelly-0.1.3.zip \\
+        --source-url https://github.com/5oCS/DiscoJelly/releases/download/v0.1.3/DiscoJelly-0.1.3.zip \\
         --output dist/repository.json
 """
 from __future__ import annotations
