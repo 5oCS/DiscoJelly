@@ -87,6 +87,14 @@ public class PluginConfiguration : BasePluginConfiguration, IValidatableObject
     public List<string> DefaultLibraryIds { get; set; } = new();
 
     /// <summary>
+    /// When true, every member who passes the (optional) guild gate gets
+    /// access to ALL Jellyfin libraries — <c>EnableAllFolders</c> is set
+    /// during role sync and role&rarr;library matching is bypassed for
+    /// library grants (issue #101). Role-based admin is unaffected.
+    /// </summary>
+    public bool GrantAllLibraries { get; set; }
+
+    /// <summary>
     /// When true (default), losing a Discord role revokes the grants it
     /// provided on the next sync (M2, issue #28). When false, grants
     /// already applied are kept and only new ones are added.

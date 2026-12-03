@@ -179,24 +179,39 @@
                     </div>
                 </div>
 
-                <div class="inputContainer">
-                    <label class="inputLabel" for="RoleLibraryMap">Role &rarr; library map</label>
-                    <textarea id="RoleLibraryMap" name="RoleLibraryMap" rows="4" is="emby-input"
-                              placeholder="roleId=libraryGuid,libraryGuid"></textarea>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="GrantAllLibraries" name="GrantAllLibraries" type="checkbox" is="emby-checkbox" />
+                        <span>Grant all libraries to gated members</span>
+                    </label>
                     <div class="fieldDescription">
-                        One mapping per line: a Discord role ID, then &ldquo;=&rdquo;, then Jellyfin
-                        library item IDs separated by commas. Users see exactly the libraries their
-                        roles grant. Lines without a match fall back to the defaults below.
+                        Everyone who passes the Discord gate sees every Jellyfin library
+                        (Jellyfin &ldquo;Enable all folders&rdquo;) &mdash; no role &rarr; library
+                        mapping needed. The admin roles above still apply separately.
                     </div>
                 </div>
 
                 <div class="inputContainer">
-                    <label class="inputLabel" for="DefaultLibraryIds">Default library IDs</label>
-                    <textarea id="DefaultLibraryIds" name="DefaultLibraryIds" rows="3" is="emby-input"
-                              placeholder="libraryGuid&#10;libraryGuid"></textarea>
+                    <label class="inputLabel">Default libraries</label>
                     <div class="fieldDescription">
-                        Libraries granted when no role mapping matches (empty = no libraries).
+                        Granted to every linked account when no role mapping matches.
                     </div>
+                    <div id="DefaultLibraryLibraries" style="margin-top: 0.4em;"></div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel">Role &rarr; library map</label>
+                    <div class="fieldDescription">
+                        A member holding the Discord role gets that role&rsquo;s libraries.
+                        Role IDs are Discord snowflakes (right-click a role with Developer Mode
+                        on &rarr; Copy ID). Lines without a match fall back to the defaults above.
+                    </div>
+                    <div id="RoleLibraryMapRows" style="margin-top: 0.4em;"></div>
+                    <button is="emby-button" type="button" id="RoleLibraryMapAdd" class="raised emby-button"
+                            style="margin-top: 0.5em;">
+                        <span>+ Add role mapping</span>
+                    </button>
+                    <span id="LibraryMapFeedback" class="fieldDescription" style="margin: 0;"></span>
                 </div>
 
                 <div class="checkboxContainer checkboxContainer-withDescription">
@@ -245,6 +260,25 @@
                         to that Discord identity.
                     </div>
                     <span id="SsoLinkFeedback" class="fieldDescription" style="margin: 0;"></span>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel">Linked accounts</label>
+                    <div class="fieldDescription">
+                        Bind an existing Jellyfin user to a Discord identity directly &mdash;
+                        no claim code needed (admin).
+                    </div>
+                    <div id="SsoLinksList" style="margin-top: 0.4em;"></div>
+                    <div style="display: flex; gap: 0.6em; margin-top: 0.5em; flex-wrap: wrap;">
+                        <select id="SsoLinkUserSelect" style="flex: 2; min-width: 12em;"></select>
+                        <input id="SsoLinkDiscordId" type="text" is="emby-input" inputmode="numeric"
+                               pattern="[0-9]*" placeholder="Discord user ID"
+                               style="flex: 2; min-width: 12em;" />
+                        <button is="emby-button" type="button" id="SsoLinkAdd" class="raised emby-button">
+                            <span>Link account</span>
+                        </button>
+                    </div>
+                    <span id="SsoLinkAdminFeedback" class="fieldDescription" style="margin: 0;"></span>
                 </div>
             </details>
 

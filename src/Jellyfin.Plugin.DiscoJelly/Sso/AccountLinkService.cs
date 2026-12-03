@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Library;
 using Jellyfin.Plugin.DiscoJelly.Authentication;
 using Jellyfin.Plugin.DiscoJelly.Audit;
@@ -221,6 +222,86 @@ public sealed class AccountLinkService
             throw new KeyNotFoundException(ErrInvalidOrExpired);
         }
 
+        return await LinkUserAsync(
+                jellyfinUserId,
+                user,
+                discordId,
+                discordUsername,
+                "discord:" + discordId,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Admin-side direct link (issue #101): binds an existing Jellyfin user
+    /// to a Discord identity with no claim code — same conflict checks,
+    /// SSO-only takeover, and audit trail as <see cref="ClaimAsync"/>.
+    /// </summary>
+    /// <param name="jellyfinUserId">The Jellyfin user to bind.</param>
+    /// <param name="discordId">Discord user snowflake (17–20 digits).</param>
+    /// <param name="discordUsername">Optional Discord username (cosmetic).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The stored link entry.</returns>
+    /// <exception cref="KeyNotFoundException">Unknown Jellyfin user.</exception>
+    /// <exception cref="ArgumentException">Malformed Discord snowflake.</exception>
+    /// <exception cref="InvalidOperationException">Either side already linked elsewhere.</exception>
+    public async Task<LinkEntry> AdminLinkAsync(
+        Guid jellyfinUserId,
+        string discordId,
+        string? discordUsername,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(discordId);
+        if (discordId.Length is < 17 or > 20 ||
+            !discordId.All(char.IsDigit))
+        {
+            throw new ArgumentException(
+                "Discord user ID must be a 17–20 digit snowflake.",
+                nameof(discordId));
+        }
+
+        var user = _users.GetUserById(jellyfinUserId)
+            ?? throw new KeyNotFoundException("No such Jellyfin user.");
+
+        var discordExisting = await _links.FindByDiscordUserAsync(discordId, cancellationToken)
+            .ConfigureAwait(false);
+        if (discordExisting is not null && discordExisting.JellyfinUserId != jellyfinUserId)
+        {
+            throw new InvalidOperationException(
+                "That Discord account is already linked to a different Jellyfin user.");
+        }
+
+        var jellyfinExisting = await _links.FindByJellyfinUserAsync(jellyfinUserId, cancellationToken)
+            .ConfigureAwait(false);
+        if (jellyfinExisting is not null && jellyfinExisting.DiscordId != discordId)
+        {
+            throw new InvalidOperationException(
+                "That Jellyfin user is already linked to a different Discord account.");
+        }
+
+        return await LinkUserAsync(
+                jellyfinUserId,
+                user,
+                discordId,
+                string.IsNullOrWhiteSpace(discordUsername) ? string.Empty : discordUsername.Trim(),
+                "admin",
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Shared tail of every link flow: the store write, SSO-only provider
+    /// takeover, and the audit record. Conflict checks belong to the
+    /// callers and must run BEFORE a single-use claim code is consumed.
+    /// </summary>
+    private async Task<LinkEntry> LinkUserAsync(
+        Guid jellyfinUserId,
+        User user,
+        string discordId,
+        string discordUsername,
+        string actor,
+        CancellationToken cancellationToken)
+    {
         var entry = await _links.LinkAsync(
             jellyfinUserId,
             discordId,
@@ -238,7 +319,7 @@ public sealed class AccountLinkService
 
         await _audit.RecordAsync(
             "linked",
-            "discord:" + discordId,
+            actor,
             jellyfinUserId.ToString(),
             new { discord_username = discordUsername, username = user.Username },
             cancellationToken).ConfigureAwait(false);
@@ -260,6 +341,11 @@ public sealed class AccountLinkService
     public Task<LinkEntry?> FindByDiscordUserAsync(
         string discordId, CancellationToken cancellationToken = default)
         => _links.FindByDiscordUserAsync(discordId, cancellationToken);
+
+    /// <summary>All links (admin surface, issue #101 #2).</summary>
+    public Task<IReadOnlyList<LinkEntry>> GetAllAsync(
+        CancellationToken cancellationToken = default)
+        => _links.GetAllAsync(cancellationToken);
 
     public async Task<bool> UnlinkAsync(
         Guid jellyfinUserId,

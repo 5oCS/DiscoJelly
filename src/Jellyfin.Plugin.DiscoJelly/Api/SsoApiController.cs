@@ -29,6 +29,7 @@ public class SsoApiController : ControllerBase
     private readonly IDiscordOAuthService _discord;
     private readonly Health.HealthMonitoringService _health;
     private readonly Sso.PasswordTicketService _tickets;
+    private readonly Sso.AccountLinkService _linkService;
     private readonly MediaBrowser.Controller.Library.IUserManager _users;
     private readonly ILogger<SsoApiController> _logger;
 
@@ -39,6 +40,7 @@ public class SsoApiController : ControllerBase
         IDiscordOAuthService discord,
         Health.HealthMonitoringService health,
         Sso.PasswordTicketService tickets,
+        Sso.AccountLinkService linkService,
         MediaBrowser.Controller.Library.IUserManager users,
         ILogger<SsoApiController> logger)
     {
@@ -47,6 +49,7 @@ public class SsoApiController : ControllerBase
         ArgumentNullException.ThrowIfNull(discord);
         ArgumentNullException.ThrowIfNull(health);
         ArgumentNullException.ThrowIfNull(tickets);
+        ArgumentNullException.ThrowIfNull(linkService);
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(logger);
         _secrets = secrets;
@@ -54,6 +57,7 @@ public class SsoApiController : ControllerBase
         _discord = discord;
         _health = health;
         _tickets = tickets;
+        _linkService = linkService;
         _users = users;
         _logger = logger;
     }
@@ -67,6 +71,32 @@ public class SsoApiController : ControllerBase
     /// <param name="Username">Jellyfin username.</param>
     /// <param name="RevokeSessions">Overrides the config default when set.</param>
     public record PasswordIssueRequest(string Username, bool? RevokeSessions);
+
+    /// <summary>An admin-managed Jellyfin↔Discord account link (issue #101 #2).</summary>
+    /// <param name="JellyfinUserId">Jellyfin user GUID.</param>
+    /// <param name="JellyfinUsername">Display name ("(deleted user)" when gone).</param>
+    /// <param name="DiscordId">Discord user snowflake.</param>
+    /// <param name="DiscordUsername">Discord username at link time (cosmetic).</param>
+    /// <param name="LinkedAt">ISO-8601 UTC link time.</param>
+    public record LinkedAccountDto(
+        Guid JellyfinUserId,
+        string JellyfinUsername,
+        string DiscordId,
+        string DiscordUsername,
+        string LinkedAt);
+
+    /// <summary>Admin direct-link request (issue #101 #2).</summary>
+    /// <param name="JellyfinUserId">Jellyfin user GUID to bind.</param>
+    /// <param name="DiscordId">Discord user snowflake (17–20 digits).</param>
+    /// <param name="DiscordUsername">Optional Discord username (cosmetic).</param>
+    public record AdminLinkRequest(Guid JellyfinUserId, string DiscordId, string? DiscordUsername);
+
+    /// <summary>Error payload.</summary>
+    public sealed class ErrorResponse
+    {
+        /// <summary>Error message.</summary>
+        public string Error { get; set; } = string.Empty;
+    }
 
     /// <summary>One probe row for the config-page health panel.</summary>
     /// <param name="Name">Probe name.</param>
@@ -316,6 +346,103 @@ public class SsoApiController : ControllerBase
             BotPingError: null,
             BotInGuild: inGuild,
             Error: null);
+    }
+
+    /// <summary>
+    /// Admin: every Jellyfin↔Discord account link, with usernames
+    /// resolved (issue #101 #2).
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Link rows.</returns>
+    [HttpGet("Links")]
+    [ProducesResponseType(typeof(IReadOnlyList<LinkedAccountDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<LinkedAccountDto>>> GetLinks(CancellationToken ct)
+    {
+        var links = await _linkService.GetAllAsync(ct).ConfigureAwait(false);
+        var rows = new List<LinkedAccountDto>(links.Count);
+        foreach (var link in links)
+        {
+            rows.Add(ToDto(link));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Admin: bind an existing Jellyfin user to a Discord identity
+    /// directly — no claim code (issue #101 #2).
+    /// </summary>
+    /// <param name="request">Link target.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The stored link.</returns>
+    [HttpPost("Links")]
+    [ProducesResponseType(typeof(LinkedAccountDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<LinkedAccountDto>> PostLink(
+        AdminLinkRequest request,
+        CancellationToken ct)
+    {
+        try
+        {
+            var entry = await _linkService.AdminLinkAsync(
+                    request.JellyfinUserId,
+                    request.DiscordId,
+                    request.DiscordUsername,
+                    ct)
+                .ConfigureAwait(false);
+            return Ok(ToDto(entry));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ErrorResponse { Error = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ErrorResponse { Error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ErrorResponse { Error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Admin: remove an account link (issue #101 #2). Unlink semantics are
+    /// the shared service's: presence grant cleared, role grants recomputed
+    /// as unlinked, audit record written.
+    /// </summary>
+    /// <param name="jellyfinUserId">User to unlink.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>204, or 404 when no link existed.</returns>
+    [HttpDelete("Links/{jellyfinUserId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> DeleteLink(Guid jellyfinUserId, CancellationToken ct)
+    {
+        var removed = await _linkService.UnlinkAsync(jellyfinUserId, "admin", ct)
+            .ConfigureAwait(false);
+        if (!removed)
+        {
+            return NotFound(new ErrorResponse
+            {
+                Error = "That Jellyfin user has no link."
+            });
+        }
+
+        return NoContent();
+    }
+
+    private LinkedAccountDto ToDto(Sso.LinkEntry link)
+    {
+        var username = _users.GetUserById(link.JellyfinUserId)?.Username ?? "(deleted user)";
+        return new LinkedAccountDto(
+            link.JellyfinUserId,
+            username,
+            link.DiscordId,
+            link.DiscordUsername,
+            link.LinkedAt.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private async Task SyncConfiguredFlagAsync(CancellationToken ct)

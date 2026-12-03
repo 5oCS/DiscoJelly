@@ -71,7 +71,8 @@ public sealed class RoleSyncService : IRoleSyncService
         var libraryMap = configuration.RoleLibraryMap;
         var defaults = configuration.DefaultLibraryIds;
 
-        var gatingConfigured = adminRoles.Count > 0 || libraryMap.Count > 0;
+        var gatingConfigured = adminRoles.Count > 0 || libraryMap.Count > 0 ||
+                               configuration.GrantAllLibraries;
         if (!gatingConfigured && defaults.Count == 0)
         {
             // Nothing to manage: leave the account exactly as it is.
@@ -105,32 +106,44 @@ public sealed class RoleSyncService : IRoleSyncService
         }
 
         // --- Libraries -----------------------------------------------------
-        var grantedLibraries = ComputeLibraries(configuration, roles);
-
-        if (configuration.RevokeOnRoleLoss)
+        if (configuration.GrantAllLibraries)
         {
-            // Pure function of current roles: losing a role drops its grant.
-            if (!ApplyLibraries(user, grantedLibraries))
+            // Gate-level grant (issue #101): everyone in scope sees every
+            // library; role→library matching is bypassed entirely.
+            if (ApplyAllLibraries(user))
             {
                 changed = true;
             }
         }
         else
         {
-            // Keep what the user already has; only add.
-            var union = new HashSet<string>(grantedLibraries, StringComparer.OrdinalIgnoreCase);
-            foreach (var existing in user.GetPreferenceValues<string>(PreferenceKind.EnabledFolders))
-            {
-                union.Add(existing);
-            }
+            var grantedLibraries = ComputeLibraries(configuration, roles);
 
-            if (user.HasPermission(PermissionKind.EnableAllFolders))
+            if (configuration.RevokeOnRoleLoss)
             {
-                // Already has everything — nothing to add.
+                // Pure function of current roles: losing a role drops its grant.
+                if (ApplyLibraries(user, grantedLibraries))
+                {
+                    changed = true;
+                }
             }
-            else if (!ApplyLibraries(user, union.ToList()))
+            else
             {
-                changed = true;
+                // Keep what the user already has; only add.
+                var union = new HashSet<string>(grantedLibraries, StringComparer.OrdinalIgnoreCase);
+                foreach (var existing in user.GetPreferenceValues<string>(PreferenceKind.EnabledFolders))
+                {
+                    union.Add(existing);
+                }
+
+                if (user.HasPermission(PermissionKind.EnableAllFolders))
+                {
+                    // Already has everything — nothing to add.
+                }
+                else if (ApplyLibraries(user, union.ToList()))
+                {
+                    changed = true;
+                }
             }
         }
 
@@ -168,6 +181,32 @@ public sealed class RoleSyncService : IRoleSyncService
         }
 
         return granted.ToList();
+    }
+
+    /// <summary>
+    /// Grants every library (<c>EnableAllFolders</c>) and clears the
+    /// blocked list, which would otherwise take priority over everything
+    /// in <c>BaseItem.IsVisible</c>. The explicit enabled-list is left
+    /// untouched so turning GrantAllLibraries off restores the previous
+    /// per-role state. Returns true when the entity changed.
+    /// </summary>
+    internal static bool ApplyAllLibraries(User user)
+    {
+        var changed = false;
+
+        if (!user.HasPermission(PermissionKind.EnableAllFolders))
+        {
+            user.SetPermission(PermissionKind.EnableAllFolders, true);
+            changed = true;
+        }
+
+        if (user.GetPreferenceValues<string>(PreferenceKind.BlockedMediaFolders).Length > 0)
+        {
+            user.SetPreference(PreferenceKind.BlockedMediaFolders, Array.Empty<string>());
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <summary>

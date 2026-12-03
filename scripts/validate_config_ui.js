@@ -36,13 +36,13 @@ function check(name, ok, detail = '') {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
-  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  page.on('pageerror', e => pageErrors.push(e.stack || String(e)));
   const consoleErrors = [];
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 
   // ---- login (Jellyfin 12 markup: txtManualName / txtManualPassword) ----
   await page.goto(`${BASE}/web/index.html`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#txtManualName', { timeout: 30000 });
+  await page.waitForSelector('#txtManualName', { timeout: 90000 });
   await page.fill('#txtManualName', USER);
   await page.fill('#txtManualPassword', PASS);
   await page.click('button:has-text("Sign In")');
@@ -180,7 +180,150 @@ function check(name, ok, detail = '') {
   check('checkbox persists across save + reload', cbAfter === cbMid,
     `before=${cbBefore} mid=${cbMid} after=${cbAfter}`);
 
+  // ---- issue #101 (A): library checkboxes, not GUID textareas ----
+  await page.evaluate(() => {
+    for (const d of document.querySelectorAll('details')) d.open = true;
+  });
+  await page.waitForTimeout(300);
+  const oldUi = await page.evaluate(() => ({
+    roleTextarea: !!document.querySelector('#RoleLibraryMap'),
+    defaultsTextarea: !!document.querySelector('#DefaultLibraryIds'),
+  }));
+  check('old GUID textareas removed',
+    !oldUi.roleTextarea && !oldUi.defaultsTextarea, JSON.stringify(oldUi));
+
+  let firstLibId = '';
+  try {
+    await page.waitForSelector('#DefaultLibraryLibraries label.emby-checkbox-label',
+      { timeout: 15000 });
+    const libNames = await page.$$eval('#DefaultLibraryLibraries label',
+      els => els.map(e => e.textContent.trim()));
+    check('library checkboxes rendered from GET /Library/VirtualFolders',
+      libNames.length >= 2 && libNames.every(n => n.length > 0),
+      JSON.stringify(libNames));
+    const firstSel =
+      '#DefaultLibraryLibraries label.emby-checkbox-label:first-of-type input';
+    firstLibId = await page.$eval(firstSel,
+      el => el.getAttribute('data-lib-id') || '');
+    check('checkbox carries its library ItemId',
+      /^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+        .test(firstLibId),
+      firstLibId);
+
+    if (!(await page.isChecked(firstSel))) {
+      await page.click(firstSel, { force: true });
+    }
+    check('library checkbox can be checked',
+      await page.isChecked(firstSel), firstLibId);
+  } catch (e) {
+    check('library checkboxes rendered from GET /Library/VirtualFolders', false, String(e));
+  }
+
+  // ---- issue #101 (C): grant-all toggle round-trip ----
+  if (!(await page.isChecked('#GrantAllLibraries'))) {
+    await page.click('#GrantAllLibraries', { force: true });
+  }
+  check('grant-all toggle exists', await page.isChecked('#GrantAllLibraries'));
+
+  // ---- issue #101 (A): role rows render via "+ Add role mapping" ----
+  await page.click('#RoleLibraryMapAdd');
+  const rowCount = await page.$$eval('#RoleLibraryMapRows > div',
+    els => els.length);
+  check('role mapping row added by button', rowCount >= 1, `rows=${rowCount}`);
+
+  await page.click('button.button-submit');
+  await page.waitForTimeout(2500);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#DiscoJellyConfigForm', { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => {
+    for (const d of document.querySelectorAll('details')) d.open = true;
+  });
+  await page.waitForTimeout(300);
+  const persisted = await page.evaluate(() => {
+    const first = document.querySelector(
+      '#DefaultLibraryLibraries label.emby-checkbox-label:first-of-type input');
+    const rows = document.querySelectorAll('#RoleLibraryMapRows > div').length;
+    return {
+      firstChecked: first ? first.checked : null,
+      firstId: first ? first.getAttribute('data-lib-id') : null,
+      grantAll: (document.querySelector('#GrantAllLibraries') || {}).checked,
+      rows,
+    };
+  });
+  check('library checkbox persists across save + reload',
+    persisted.firstChecked === true && persisted.firstId === firstLibId,
+    JSON.stringify({ persisted, firstLibId }));
+  check('GrantAllLibraries persists across save + reload',
+    persisted.grantAll === true, JSON.stringify(persisted));
+
+  // ---- issue #101 (B): linked-accounts admin UI ----
+  try {
+    await page.waitForSelector('#SsoLinksList', { timeout: 10000 });
+    const emptyText = (await page.textContent('#SsoLinksList')).trim();
+    check('linked accounts list loads', emptyText.length > 0,
+      emptyText.slice(0, 80));
+    const optCount = await page.$$eval('#SsoLinkUserSelect option',
+      opts => opts.length);
+    check('link-user select populated with unlinked users', optCount >= 1,
+      `options=${optCount}`);
+
+    await page.fill('#SsoLinkDiscordId', '424242424242424242');
+    page.once('dialog', d => d.accept());
+    await page.click('#SsoLinkAdd');
+    await page.waitForTimeout(1500);
+    const linkedText = await page.textContent('#SsoLinksList');
+    check('admin Link creates a row', linkedText.includes('424242424242424242'),
+      linkedText.slice(0, 140));
+
+    await page.click('#SsoLinksList button');
+    await page.waitForTimeout(1500);
+    const afterUnlink = await page.textContent('#SsoLinksList');
+    check('Unlink removes the row',
+      !afterUnlink.includes('424242424242424242'), afterUnlink.slice(0, 140));
+  } catch (e) {
+    check('linked accounts admin UI', false, String(e));
+  }
+
   await browser.close();
+
+  // ---- issue #101 (D): SSO login button placement (fresh session) ----
+  {
+    const browser2 = await chromium.launch({ headless: true });
+    const ctx2 = await browser2.newContext({ viewport: { width: 1440, height: 1000 } });
+    const loginPage = await ctx2.newPage();
+    await loginPage.goto(`${BASE}/web/index.html`, { waitUntil: 'domcontentloaded' });
+    await loginPage.waitForSelector('#discjelly-sso-button', { timeout: 20000 });
+    const btn = await loginPage.evaluate(() => {
+      const b = document.getElementById('discjelly-sso-button');
+      const form = b.closest('form');
+      const signIn = form
+        ? form.querySelector('button.button-submit, button[type="submit"]')
+        : null;
+      return {
+        inManualForm: !!form && form.classList.contains('manualLoginForm'),
+        afterSignIn: !!signIn && signIn.nextElementSibling === b,
+        width: Math.round(b.getBoundingClientRect().width),
+        signInWidth: signIn ? Math.round(signIn.getBoundingClientRect().width) : 0,
+        pageWidth: Math.round(document.body.getBoundingClientRect().width),
+        y: Math.round(b.getBoundingClientRect().y),
+        signInY: signIn ? Math.round(signIn.getBoundingClientRect().y) : -1,
+      };
+    });
+    check('SSO button lives inside the manual login form',
+      btn.inManualForm, JSON.stringify(btn));
+    check('SSO button is the Sign In button\'s next sibling',
+      btn.afterSignIn, JSON.stringify(btn));
+    check('SSO button matches Sign In width (not full-page)',
+      Math.abs(btn.width - btn.signInWidth) < 8 &&
+      btn.width < btn.pageWidth * 0.8,
+      `btn=${btn.width} signIn=${btn.signInWidth} page=${btn.pageWidth}`);
+    check('SSO button sits directly below Sign In',
+      btn.y > btn.signInY && btn.y - btn.signInY < 200,
+      `signInY=${btn.signInY} btnY=${btn.y}`);
+    await loginPage.screenshot({ path: `${SHOT}/login-page.png`, fullPage: true });
+    await browser2.close();
+  }
 
   // ---- 6. server-side cross-check ----
   let token = '';
@@ -199,6 +342,12 @@ function check(name, ok, detail = '') {
   check('server-side config shows checkbox saved',
     cfg.LeaderboardEphemeral === cbMid,
     `got ${cfg.LeaderboardEphemeral}, want ${cbMid}`);
+  check('server-side config shows GrantAllLibraries saved',
+    cfg.GrantAllLibraries === true, `got ${cfg.GrantAllLibraries}`);
+  check('server-side config shows first library in DefaultLibraryIds',
+    Array.isArray(cfg.DefaultLibraryIds) &&
+    cfg.DefaultLibraryIds.some(id => String(id).toLowerCase() === (firstLibId || '').toLowerCase()),
+    `got ${JSON.stringify(cfg.DefaultLibraryIds)}, firstLibId=${firstLibId}`);
   }
 
   const failed = results.filter(([ok]) => !ok);

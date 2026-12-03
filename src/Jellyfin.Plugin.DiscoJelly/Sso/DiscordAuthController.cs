@@ -254,7 +254,8 @@ public class DiscordAuthController : ControllerBase
         {
             var matched = roles.Any(r => configuration.RoleAdminIds.Contains(r)) ||
                           configuration.RoleLibraryMap.Any(m => roles.Contains(m.RoleId));
-            if (!matched && configuration.DefaultLibraryIds.Count == 0)
+            if (!matched && !configuration.GrantAllLibraries &&
+                configuration.DefaultLibraryIds.Count == 0)
             {
                 _logger.LogInformation(
                     "SSO denied: {DiscordId} holds no access-granting role (roles: {Roles}).",
