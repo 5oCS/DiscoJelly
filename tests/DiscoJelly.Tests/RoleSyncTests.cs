@@ -255,4 +255,88 @@ public sealed class RoleSyncTests
         Assert.NotNull(roles);
         Assert.Empty(roles);
     }
+
+    // --- GrantAllLibraries (issue #101, C) ---------------------------------
+
+    [Fact]
+    public async Task GrantAllLibraries_NoMatchingRoles_SeesEveryLibrary()
+    {
+        var config = GatedConfig();
+        config.Config.GrantAllLibraries = true;
+        // Roles match neither the admin role nor the library map row.
+        var (service, users, _) = Create(config, fetchRoles: new[] { "555555" });
+        var user = NewUser();
+
+        var roles = await service.SyncAsync(user, "1");
+
+        Assert.NotNull(roles);
+        Assert.True(user.HasPermission(PermissionKind.EnableAllFolders));
+        Assert.Empty(user.GetPreferenceValues<string>(PreferenceKind.BlockedMediaFolders));
+        await users.Received(1).UpdateUserAsync(user);
+    }
+
+    [Fact]
+    public async Task GrantAllLibraries_WithNoOtherConfig_AloneConfiguresGating()
+    {
+        // The flag by itself must defeat the "nothing to manage" early-out.
+        var config = new FakeConfigProvider();
+        config.Config.GrantAllLibraries = true;
+        var (service, _, _) = Create(config, fetchRoles: Array.Empty<string>());
+        var user = NewUser();
+
+        var roles = await service.SyncAsync(user, "1");
+
+        Assert.NotNull(roles);
+        Assert.True(user.HasPermission(PermissionKind.EnableAllFolders));
+    }
+
+    [Fact]
+    public async Task GrantAllLibraries_TurnedOff_RestoresRoleMapBehaviour()
+    {
+        var config = GatedConfig();
+        config.Config.GrantAllLibraries = true;
+        var (service, users, _) = Create(config, fetchRoles: new[] { "555555" });
+        var user = NewUser();
+        await service.SyncAsync(user, "1");
+        Assert.True(user.HasPermission(PermissionKind.EnableAllFolders));
+
+        // Flag off + no matching roles: the all-folders grant is revoked
+        // (RevokeOnRoleLoss defaults to true).
+        config.Config.GrantAllLibraries = false;
+        await service.SyncAsync(user, "1", knownRoles: Array.Empty<string>());
+
+        Assert.False(user.HasPermission(PermissionKind.EnableAllFolders));
+        await users.Received(2).UpdateUserAsync(user);
+    }
+
+    [Fact]
+    public async Task RoleMap_LibraryGrant_IsPersisted()
+    {
+        // Regression: ApplyLibraries returns "entity changed" — the call
+        // sites used to invert it, so grants were mutated on the entity
+        // but never written back with UpdateUserAsync.
+        var (service, users, _) = Create(fetchRoles: new[] { MediaRole });
+        var user = NewUser();
+
+        await service.SyncAsync(user, "1");
+
+        Assert.Equal(
+            new[] { LibraryA, LibraryB },
+            user.GetPreferenceValues<string>(PreferenceKind.EnabledFolders)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+        await users.Received(1).UpdateUserAsync(user);
+    }
+
+    [Fact]
+    public async Task RoleLoss_LibraryRevoke_IsPersisted()
+    {
+        var (service, users, _) = Create(fetchRoles: new[] { MediaRole });
+        var user = NewUser();
+        await service.SyncAsync(user, "1");
+
+        await service.SyncAsync(user, "1", knownRoles: Array.Empty<string>());
+
+        Assert.Empty(user.GetPreferenceValues<string>(PreferenceKind.EnabledFolders));
+        await users.Received(2).UpdateUserAsync(user);
+    }
 }

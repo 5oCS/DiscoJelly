@@ -64,28 +64,40 @@ public static class SsoLoginScript
   function inject() {
     if (document.getElementById(BUTTON_ID)) { return true; }
 
-    // The Jellyfin login form: #loginPage (modern) or the legacy form.
-    var form = document.getElementById('loginPage') ||
+    // The Jellyfin login form (issue #101 D): anchor the button to the
+    // form's OWN Sign In button so it shares the form's width, spacing
+    // and button chrome — never to #loginPage's parent, which spans the
+    // whole skin body.
+    var form = document.querySelector('form.manualLoginForm') ||
                document.querySelector('.loginPage form') ||
-               document.querySelector('form.loginForm');
+               document.querySelector('form.loginForm') ||
+               document.getElementById('loginPage');
     if (!form) { return false; }
 
     var button = document.createElement('button');
     button.id = BUTTON_ID;
     button.type = 'button';
-    button.className = 'emby-button';
-    button.style.cssText = 'display:block;width:100%;margin-top:1em;' +
-      'background-color:#5865f2;color:#fff;border:none;padding:.8em;' +
-      'border-radius:5px;font-size:1.05em;cursor:pointer;';
+    // Same classes as Jellyfin's Sign In button, Discord blurple kept as
+    // the only colour override.
+    button.className = 'raised block emby-button';
+    button.style.cssText = 'background-color:#5865f2;color:#fff;margin-top:.5em;';
     button.textContent = 'Sign in with Discord';
     button.addEventListener('click', function (ev) {
       ev.preventDefault();
       start();
     });
 
-    var host = form.parentNode || form;
-    host.appendChild(button);
-    return true;
+    var anchor = form.querySelector('button.button-submit, button[type="submit"]');
+    if (anchor && anchor.parentNode) {
+      anchor.parentNode.insertBefore(button, anchor.nextSibling);
+      return true;
+    }
+    if (form.tagName === 'FORM') {
+      form.appendChild(button);
+      return true;
+    }
+    // #loginPage exists but the form has not rendered yet — retry.
+    return false;
   }
 
   function loop(remaining) {

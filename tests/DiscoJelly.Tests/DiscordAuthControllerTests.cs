@@ -358,6 +358,36 @@ public sealed class DiscordAuthControllerTests
     }
 
     [Fact]
+    public async Task Callback_RoleGate_NoMatch_GrantAllBypassesDenial()
+    {
+        // Issue #101 (C): GrantAllLibraries means gate membership alone
+        // grants access — a role mismatch must not deny.
+        var h = new Harness();
+        h.ConfigureHappyDiscord(username: "alice", roles: new[] { "555555" });
+        h.Config.Config.SsoUserPolicy = SsoUserPolicy.AutoCreate;
+        h.Config.Config.SsoGuildId = "999888777666555444";
+        h.Config.Config.RoleAdminIds.Add("100");
+        h.Config.Config.GrantAllLibraries = true;
+        await h.Secrets.SetAsync("bot-token", "bot-token");
+        h.Links.FindByDiscordUserAsync(DiscordUserId, Arg.Any<CancellationToken>())
+            .Returns((LinkEntry?)null);
+        var created = new User(
+            "alice",
+            "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
+            "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider");
+        h.Users.CreateUserAsync("alice").Returns(created);
+        h.Users.GetUserByName("alice").Returns((User?)null);
+        var entry = h.BeginFlow();
+
+        var result = await h.Controller.Callback("code", entry.State, null, CancellationToken.None);
+
+        var html = HtmlOf(result);
+        Assert.DoesNotContain("do not grant access", html, StringComparison.Ordinal);
+        Assert.Contains("/DiscordAuth/Handoff", html, StringComparison.Ordinal);
+        await h.Sessions.Received(1).AuthenticateDirect(Arg.Any<AuthenticationRequest>());
+    }
+
+    [Fact]
     public async Task Callback_GuildGate_NoBotToken_Misconfiguration_Denied()
     {
         var h = new Harness();

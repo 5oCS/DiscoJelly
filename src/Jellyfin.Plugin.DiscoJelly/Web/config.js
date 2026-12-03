@@ -48,8 +48,18 @@ export default function (view) {
         'MusicAttributeToUser',
         'MusicScrobbleEnabled',
         'GamificationEnabled',
-        'AccountsEnabled'
+        'AccountsEnabled',
+        'GrantAllLibraries'
     ];
+
+    // ---- Issue #101: library pickers (checkboxes, not GUID textareas) ----
+    // libraryList: [{id, name}] once loaded; null = not loaded yet.
+    // libraryLoadFailed: fall back to raw GUID inputs when the library
+    // listing endpoint is unavailable.
+    var libraryList = null;
+    var libraryLoadFailed = false;
+    var defaultLibraryState = [];   // library ids selected for defaults
+    var roleLibraryRows = [];       // [{RoleId: string, LibraryIds: string[]}]
 
     // ------------------------------------------------------------------
     // Admin bot API (issue #21). Auth uses the same MediaBrowser scheme the
@@ -74,6 +84,368 @@ export default function (view) {
                 throw new Error('HTTP ' + response.status);
             }
             return response.json();
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Library picker (issue #101): checkboxes sourced from
+    // GET /Library/VirtualFolders instead of hand-typed GUIDs, plus the
+    // admin linked-accounts table.
+    // ------------------------------------------------------------------
+    function loadLibraryList() {
+        if (libraryList) {
+            return Promise.resolve(libraryList);
+        }
+        return ssoApi('Library/VirtualFolders').then(function (folders) {
+            libraryList = [];
+            (folders || []).forEach(function (folder) {
+                const id = String(folder.ItemId || folder.Id || '');
+                if (id) {
+                    libraryList.push({ id: id, name: folder.Name || '(unnamed)' });
+                }
+            });
+            libraryLoadFailed = false;
+            return libraryList;
+        }).catch(function (err) {
+            // The page must stay usable without the listing endpoint:
+            // fall back to raw GUID inputs (the pre-#101 behaviour).
+            libraryLoadFailed = true;
+            console.error('[DiscoJelly] library listing failed', err);
+            setLibraryFeedback(
+                'Could not list libraries — enter GUIDs manually (' + err.message + ').',
+                true);
+            return null;
+        });
+    }
+
+    function setLibraryFeedback(message, isError) {
+        const el = view.querySelector('#LibraryMapFeedback');
+        if (!el) {
+            return;
+        }
+        el.textContent = message || '';
+        el.style.color = isError ? '#c62828' : '';
+        el.style.display = message ? '' : 'none';
+    }
+
+    // Config may reference libraries that no longer exist; show them as
+    // "Unknown library …last4" instead of silently dropping the grant.
+    function withUnknownLibs(ids) {
+        const list = (libraryList || []).slice();
+        (ids || []).forEach(function (id) {
+            if (!list.some(function (l) { return l.id === id; })) {
+                list.push({ id: id, name: 'Unknown library …' + String(id).slice(-4) });
+            }
+        });
+        return list;
+    }
+
+    function setMembership(list, id, present) {
+        const idx = list.indexOf(id);
+        if (present && idx === -1) {
+            list.push(id);
+        } else if (!present && idx !== -1) {
+            list.splice(idx, 1);
+        }
+    }
+
+    function makeLibraryCheckbox(lib, checked, onChange) {
+        const label = document.createElement('label');
+        label.className = 'emby-checkbox-label';
+        label.style.display = 'block';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = 'dj-lib-' + String(lib.id);
+        input.dataset.libId = String(lib.id);
+        input.setAttribute('is', 'emby-checkbox');
+        input.checked = !!checked;
+        const span = document.createElement('span');
+        span.textContent = lib.name;
+        input.addEventListener('change', function (e) {
+            onChange(e.target.checked);
+        });
+        label.appendChild(input);
+        label.appendChild(span);
+        return label;
+    }
+
+    function makeRawLibraryInput(ids, commit) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'emby-input';
+        input.style.width = '100%';
+        input.placeholder = 'libraryGuid, libraryGuid';
+        input.value = (ids || []).join(', ');
+        input.addEventListener('change', function (e) {
+            commit(parseAllowlist(e.target.value));
+        });
+        return input;
+    }
+
+    function renderDefaultLibraries() {
+        const host = view.querySelector('#DefaultLibraryLibraries');
+        if (!host) {
+            return;
+        }
+        host.innerHTML = '';
+        if (libraryLoadFailed) {
+            host.appendChild(makeRawLibraryInput(defaultLibraryState, function (ids) {
+                defaultLibraryState = ids;
+            }));
+            return;
+        }
+        withUnknownLibs(defaultLibraryState).forEach(function (lib) {
+            host.appendChild(makeLibraryCheckbox(
+                lib, defaultLibraryState.indexOf(lib.id) !== -1, function (checked) {
+                    setMembership(defaultLibraryState, lib.id, checked);
+                }));
+        });
+    }
+
+    function renderRoleLibraryBoxes(host, row) {
+        host.innerHTML = '';
+        if (libraryLoadFailed) {
+            host.appendChild(makeRawLibraryInput(row.LibraryIds, function (ids) {
+                row.LibraryIds = ids;
+            }));
+            return;
+        }
+        withUnknownLibs(row.LibraryIds).forEach(function (lib) {
+            host.appendChild(makeLibraryCheckbox(
+                lib, row.LibraryIds.indexOf(lib.id) !== -1, function (checked) {
+                    setMembership(row.LibraryIds, lib.id, checked);
+                }));
+        });
+    }
+
+    function renderRoleRows() {
+        const host = view.querySelector('#RoleLibraryMapRows');
+        if (!host) {
+            return;
+        }
+        host.innerHTML = '';
+        roleLibraryRows.forEach(function (row, idx) {
+            const box = document.createElement('div');
+            box.style.border = '1px solid rgba(128,128,128,0.4)';
+            box.style.borderRadius = '4px';
+            box.style.padding = '0.5em';
+            box.style.marginBottom = '0.5em';
+
+            const head = document.createElement('div');
+            head.style.display = 'flex';
+            head.style.gap = '0.6em';
+            head.style.alignItems = 'center';
+
+            const roleInput = document.createElement('input');
+            roleInput.type = 'text';
+            roleInput.className = 'emby-input';
+            roleInput.placeholder = 'Discord role ID (snowflake)';
+            roleInput.value = row.RoleId || '';
+            roleInput.style.flex = '1';
+            roleInput.addEventListener('input', function (e) {
+                row.RoleId = e.target.value;
+            });
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.setAttribute('is', 'emby-button');
+            removeBtn.className = 'raised emby-button';
+            removeBtn.innerHTML = '<span>Remove</span>';
+            removeBtn.addEventListener('click', function () {
+                roleLibraryRows.splice(idx, 1);
+                renderRoleRows();
+            });
+
+            head.appendChild(roleInput);
+            head.appendChild(removeBtn);
+            box.appendChild(head);
+
+            const libs = document.createElement('div');
+            libs.style.marginTop = '0.4em';
+            renderRoleLibraryBoxes(libs, row);
+            box.appendChild(libs);
+
+            host.appendChild(box);
+        });
+    }
+
+    function onAddRoleRow() {
+        roleLibraryRows.push({ RoleId: '', LibraryIds: [] });
+        renderRoleRows();
+    }
+
+    function collectDefaultLibraries() {
+        if (libraryLoadFailed) {
+            // Read the rendered raw input directly so a change committed by
+            // clicking Save (no blur yet) is not lost.
+            const input = view.querySelector('#DefaultLibraryLibraries input');
+            return parseAllowlist(input ? input.value : '');
+        }
+        return defaultLibraryState.slice();
+    }
+
+    function collectRoleLibraryMap() {
+        if (libraryLoadFailed) {
+            const map = [];
+            view.querySelectorAll('#RoleLibraryMapRows > div').forEach(function (box) {
+                const inputs = box.querySelectorAll('input');
+                if (inputs.length >= 2) {
+                    map.push({
+                        RoleId: inputs[0].value.trim(),
+                        LibraryIds: parseAllowlist(inputs[1].value)
+                    });
+                }
+            });
+            return map.filter(function (e) { return e.RoleId || e.LibraryIds.length; });
+        }
+        const map = [];
+        roleLibraryRows.forEach(function (row) {
+            const roleId = String(row.RoleId || '').trim();
+            if (!roleId && !row.LibraryIds.length) {
+                return;
+            }
+            if (!roleId) {
+                throw new Error('Every role mapping needs a Discord role ID.');
+            }
+            if (!/^[0-9]+$/.test(roleId)) {
+                throw new Error(
+                    'Discord role IDs are numeric (snowflake digits only): ' + roleId);
+            }
+            map.push({ RoleId: roleId, LibraryIds: row.LibraryIds.slice() });
+        });
+        return map;
+    }
+
+    // ---- Linked accounts (issue #101 #2) ------------------------------
+
+    function setLinkAdminFeedback(message, isError) {
+        const el = view.querySelector('#SsoLinkAdminFeedback');
+        if (el) {
+            el.textContent = message || '';
+            el.style.color = isError ? '#c62828' : '#2e7d32';
+        }
+    }
+
+    function loadLinkedAccounts() {
+        const host = view.querySelector('#SsoLinksList');
+        if (!host) {
+            return Promise.resolve();
+        }
+        host.innerHTML = '<div class="fieldDescription">Loading…</div>';
+        return ssoApi('DiscoJelly/api/sso/Links').then(function (rows) {
+            host.innerHTML = '';
+            if (!rows || !rows.length) {
+                host.innerHTML = '<div class="fieldDescription">No accounts linked yet.</div>';
+            }
+            (rows || []).forEach(function (row) {
+                const line = document.createElement('div');
+                line.style.display = 'flex';
+                line.style.gap = '0.6em';
+                line.style.alignItems = 'center';
+                line.style.padding = '0.35em 0';
+                line.style.borderBottom = '1px solid rgba(128,128,128,0.3)';
+
+                const name = document.createElement('span');
+                name.style.flex = '1';
+                name.textContent = row.JellyfinUsername || row.JellyfinUserId;
+
+                const did = document.createElement('span');
+                did.style.flex = '1';
+                did.style.opacity = '0.75';
+                did.textContent = row.DiscordId +
+                    (row.DiscordUsername ? ' (' + row.DiscordUsername + ')' : '');
+
+                const when = document.createElement('span');
+                when.style.opacity = '0.6';
+                when.style.fontSize = '0.9em';
+                when.textContent = String(row.LinkedAt || '').substring(0, 10);
+
+                const unlink = document.createElement('button');
+                unlink.type = 'button';
+                unlink.setAttribute('is', 'emby-button');
+                unlink.className = 'raised emby-button';
+                unlink.innerHTML = '<span>Unlink</span>';
+                unlink.addEventListener('click', function () {
+                    if (!window.confirm('Unlink ' +
+                            (row.JellyfinUsername || 'this user') + ' from Discord?')) {
+                        return;
+                    }
+                    ssoApi('DiscoJelly/api/sso/Links/' + row.JellyfinUserId,
+                        { method: 'DELETE' })
+                        .then(function () {
+                            setLinkAdminFeedback('Unlinked.');
+                            loadLinkedAccounts();
+                        })
+                        .catch(function (err) {
+                            setLinkAdminFeedback('Unlink failed: ' + err.message, true);
+                        });
+                });
+
+                line.appendChild(name);
+                line.appendChild(did);
+                line.appendChild(when);
+                line.appendChild(unlink);
+                host.appendChild(line);
+            });
+
+            // Refresh the user dropdown: only users not already linked.
+            return ssoApi('Users').then(function (users) {
+                const sel = view.querySelector('#SsoLinkUserSelect');
+                if (!sel) {
+                    return;
+                }
+                const linked = {};
+                (rows || []).forEach(function (row) {
+                    linked[String(row.JellyfinUserId).toLowerCase()] = true;
+                });
+                sel.innerHTML = '';
+                (users || []).forEach(function (user) {
+                    if (linked[String(user.Id).toLowerCase()]) {
+                        return;
+                    }
+                    const opt = document.createElement('option');
+                    opt.value = user.Id;
+                    opt.textContent = user.Name || user.Id;
+                    sel.appendChild(opt);
+                });
+                if (!sel.options.length) {
+                    const none = document.createElement('option');
+                    none.value = '';
+                    none.textContent = '(every user is linked)';
+                    sel.appendChild(none);
+                }
+            });
+        }).catch(function (err) {
+            host.innerHTML = '<div class="fieldDescription" style="color:#c62828;">' +
+                'Failed to load links: ' + err.message + '</div>';
+        });
+    }
+
+    function onAdminLinkAccount() {
+        const sel = view.querySelector('#SsoLinkUserSelect');
+        const idInput = view.querySelector('#SsoLinkDiscordId');
+        const discordId = (idInput.value || '').trim();
+        if (!sel || !sel.value) {
+            setLinkAdminFeedback('No unlinked Jellyfin user to bind.', true);
+            return;
+        }
+        if (!/^[0-9]{17,20}$/.test(discordId)) {
+            setLinkAdminFeedback('Enter a Discord user ID (17–20 digits).', true);
+            return;
+        }
+        ssoApi('DiscoJelly/api/sso/Links', {
+            method: 'POST',
+            body: {
+                JellyfinUserId: sel.value,
+                DiscordId: discordId,
+                DiscordUsername: null
+            }
+        }).then(function () {
+            idInput.value = '';
+            setLinkAdminFeedback('Linked ✓');
+            loadLinkedAccounts();
+        }).catch(function (err) {
+            setLinkAdminFeedback('Link failed: ' + err.message, true);
         });
     }
 
@@ -107,10 +479,19 @@ export default function (view) {
         view.querySelector('#SsoGuildId').value = config.SsoGuildId || '';
         view.querySelector('#RoleAdminIds').value =
             (config.RoleAdminIds || []).join('\n');
-        view.querySelector('#RoleLibraryMap').value =
-            renderRoleLibraryMap(config.RoleLibraryMap);
-        view.querySelector('#DefaultLibraryIds').value =
-            (config.DefaultLibraryIds || []).join('\n');
+        defaultLibraryState = (config.DefaultLibraryIds || []).slice();
+        roleLibraryRows = (Array.isArray(config.RoleLibraryMap) ? config.RoleLibraryMap : [])
+            .map(function (entry) {
+                return {
+                    RoleId: String(entry.RoleId || ''),
+                    LibraryIds: (entry.LibraryIds || []).slice()
+                };
+            });
+        loadLibraryList().then(function () {
+            setLibraryFeedback('');
+            renderDefaultLibraries();
+            renderRoleRows();
+        });
         view.querySelector('#RevokeOnRoleLoss').checked = !!config.RevokeOnRoleLoss;
         view.querySelector('#RoleSyncIntervalMinutes').value =
             config.RoleSyncIntervalMinutes || 15;
@@ -162,36 +543,6 @@ export default function (view) {
         view.querySelector('#CustomAchievementsError').style.display = 'none';
     }
 
-    function renderRoleLibraryMap(map) {
-        if (!Array.isArray(map)) {
-            return '';
-        }
-        return map.map(function (entry) {
-            return entry.RoleId + '=' + (entry.LibraryIds || []).join(',');
-        }).join('\n');
-    }
-
-    function parseRoleLibraryMap(text) {
-        return String(text || '')
-            .split(/[\r\n]+/)
-            .map(function (line) { return line.trim(); })
-            .filter(function (line) { return line.length > 0; })
-            .map(function (line) {
-                const eq = line.indexOf('=');
-                if (eq <= 0) {
-                    return null; // ignore malformed lines instead of failing the save
-                }
-                return {
-                    RoleId: line.slice(0, eq).trim(),
-                    LibraryIds: line.slice(eq + 1)
-                        .split(/[\s,]+/)
-                        .map(function (s) { return s.trim(); })
-                        .filter(function (s) { return s.length > 0; })
-                };
-            })
-            .filter(function (entry) { return entry !== null; });
-    }
-
     function parseAllowlist(text) {
         return String(text || '')
             .split(/[\r\n,]+/)
@@ -238,8 +589,8 @@ export default function (view) {
         config.SsoUserPolicy = view.querySelector('#SsoUserPolicy').value === '1' ? 1 : 0;
         config.SsoGuildId = view.querySelector('#SsoGuildId').value.trim();
         config.RoleAdminIds = parseAllowlist(view.querySelector('#RoleAdminIds').value);
-        config.RoleLibraryMap = parseRoleLibraryMap(view.querySelector('#RoleLibraryMap').value);
-        config.DefaultLibraryIds = parseAllowlist(view.querySelector('#DefaultLibraryIds').value);
+        config.RoleLibraryMap = collectRoleLibraryMap();
+        config.DefaultLibraryIds = collectDefaultLibraries();
         config.RevokeOnRoleLoss = view.querySelector('#RevokeOnRoleLoss').checked;
         const interval = parseInt(view.querySelector('#RoleSyncIntervalMinutes').value, 10);
         config.RoleSyncIntervalMinutes = (isNaN(interval) || interval < 1) ? 15 : interval;
@@ -467,7 +818,21 @@ export default function (view) {
             body: options.body !== undefined ? JSON.stringify(options.body) : undefined
         }).then(function (response) {
             if (!response.ok) {
-                throw new Error('HTTP ' + response.status);
+                // Surface the server's error text (e.g. link conflicts)
+                // instead of a bare status code.
+                return response.text().then(function (text) {
+                    let detail = '';
+                    try {
+                        const body = JSON.parse(text);
+                        const message = body && (body.error || body.Error);
+                        if (message) {
+                            detail = ': ' + message;
+                        }
+                    } catch (e) {
+                        // Non-JSON error body — status only.
+                    }
+                    throw new Error('HTTP ' + response.status + detail);
+                });
             }
             const type = response.headers.get('content-type') || '';
             return type.indexOf('json') >= 0 ? response.json() : response.text();
@@ -662,6 +1027,7 @@ export default function (view) {
         loadTokenFlag();
         loadSsoStatus();
         loadPresenceStatus();
+        loadLinkedAccounts();
     });
 
     view.querySelector('#DiscoJellyConfigForm').addEventListener('submit', function (e) {
@@ -693,6 +1059,8 @@ export default function (view) {
     view.querySelector('#SsoRedirectCopy').addEventListener('click', onCopyRedirect);
     view.querySelector('#SsoHealthCheck').addEventListener('click', onSsoHealth);
     view.querySelector('#SsoLinkSubmit').addEventListener('click', onSsoLink);
+    view.querySelector('#RoleLibraryMapAdd').addEventListener('click', onAddRoleRow);
+    view.querySelector('#SsoLinkAdd').addEventListener('click', onAdminLinkAccount);
     view.querySelector('#PresenceStatusRefresh').addEventListener('click', loadPresenceStatus);
     view.querySelector('#PresenceRedirectCopy').addEventListener('click', onCopyPresenceRedirect);
     view.querySelector('#PresenceOpenLinkPage').addEventListener('click', onOpenPresenceLinkPage);

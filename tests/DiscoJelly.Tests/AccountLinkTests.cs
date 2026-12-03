@@ -321,6 +321,62 @@ public sealed class AccountLinkTests : IDisposable
         Assert.Equal(2, (await second.GetAllAsync()).Count);
     }
 
+    // --- Admin direct link (issue #101, B) --------------------------------
+
+    [Fact]
+    public async Task AdminLink_HappyPath_CreatesLink_AndAuditsAsAdmin()
+    {
+        var user = MockUser();
+
+        var entry = await _service.AdminLinkAsync(user, "424242424242424242", "neo");
+
+        Assert.Equal(user, entry.JellyfinUserId);
+        Assert.Equal("424242424242424242", entry.DiscordId);
+        Assert.Equal("neo", entry.DiscordUsername);
+
+        var audits = await AuditRows();
+        var linked = Assert.Single(audits, a => a.Action == "linked");
+        Assert.Equal("admin", linked.Actor);
+    }
+
+    [Fact]
+    public async Task AdminLink_UnknownJellyfinUser_Throws()
+    {
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => _service.AdminLinkAsync(Guid.NewGuid(), "424242424242424242", null));
+    }
+
+    [Fact]
+    public async Task AdminLink_MalformedDiscordId_Throws()
+    {
+        var user = MockUser();
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => _service.AdminLinkAsync(user, "not-a-snowflake", null));
+    }
+
+    [Fact]
+    public async Task AdminLink_DiscordTakenElsewhere_Throws()
+    {
+        var first = MockUser("first");
+        await _links.LinkAsync(first, "424242424242424242", "neo", null);
+
+        var second = MockUser("second");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AdminLinkAsync(second, "424242424242424242", "neo"));
+        Assert.Contains("already linked to a different Jellyfin user", ex.Message);
+    }
+
+    [Fact]
+    public async Task AdminLink_JellyfinTakenElsewhere_Throws()
+    {
+        var user = MockUser();
+        await _links.LinkAsync(user, "424242424242424242", "neo", null);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AdminLinkAsync(user, "434343434343434343", "trinity"));
+        Assert.Contains("already linked to a different Discord account", ex.Message);
+    }
+
     // --- helpers -----------------------------------------------------------
 
     private async Task<List<(string token_hash, string jellyfin_user_id)>> QueryLinkCodes()
